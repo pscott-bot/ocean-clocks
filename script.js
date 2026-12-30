@@ -68,27 +68,57 @@ function crossings(midnight, altitude) {
   }
   return found;
 }
-function sector({ up, down, startsAbove }, r) {
-  if (up == null && down == null) return startsAbove ? `M0 ${-r} A${r} ${r} 0 1 1 0 ${r} A${r} ${r} 0 1 1 0 ${-r}Z` : '';
+const HORIZON = -.833;                           // allows for refraction and the sun's own width
+const SKY = { duskOuter: -12, duskInner: -6, daylight: HORIZON };
+
+// A band of sky as the angle of its middle and half its width, so any two can be blended.
+function band({ up, down, startsAbove }, apex) {
+  if (up == null && down == null) return { mid: apex, half: startsAbove ? 180 : 0 };
   const from = up ?? 0;
   let to = down ?? 86400;
   if (to < from) to += 86400;
-  return `${arc(dayAngle(from), dayAngle(to), r)} L0 0Z`;
+  return { mid: dayAngle((from + to) / 2), half: (to - from) / 480 };
 }
-const HORIZON = -.833;                           // allows for refraction and the sun's own width
+function bandPath({ mid, half }, r) {
+  if (half < .05) return '';
+  if (half > 179.9) return `M0 ${-r} A${r} ${r} 0 1 1 0 ${r} A${r} ${r} 0 1 1 0 ${-r}Z`;
+  return `${arc(mid - half, mid + half, r)} L0 0Z`;
+}
+let sky = null, skyFrame;
+function paintSky(next) {
+  sky = next;
+  for (const id in SKY) $(id).setAttribute('d', bandPath(next[id], 172));
+  $('dayMark').setAttribute('transform', `translate(${pt(next.apex, 128)})`);
+}
+const turnBetween = (a, b, k) => a + (((b - a) % 360 + 540) % 360 - 180) * k;
+function glideSky(to) {
+  cancelAnimationFrame(skyFrame);
+  const from = sky;
+  const still = !from || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches
+    || Object.keys(SKY).every(id => Math.abs(to[id].half - from[id].half) < .5 && Math.abs(turnBetween(0, to[id].mid - from[id].mid, 1)) < .5);
+  if (still) return paintSky(to);
+  let start;
+  const step = time => {
+    start ??= time;
+    const t = Math.min(1, (time - start) / 1600), k = t < .5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2;
+    const now = { apex: turnBetween(from.apex, to.apex, k) };
+    for (const id in SKY) now[id] = { mid: turnBetween(from[id].mid, to[id].mid, k), half: from[id].half + (to[id].half - from[id].half) * k };
+    paintSky(t < 1 ? now : to);
+    if (t < 1) skyFrame = requestAnimationFrame(step);
+  };
+  skyFrame = requestAnimationFrame(step);
+}
 function drawSun(now) {
   const today = secondsToday(now), midnight = now - today;
   const day = crossings(midnight, HORIZON);
-  $('duskOuter').setAttribute('d', sector(crossings(midnight, -12), 172));
-  $('duskInner').setAttribute('d', sector(crossings(midnight, -6), 172));
-  $('daylight').setAttribute('d', sector(day, 172));
   const apex = sunApex(midnight), height = Math.round(sunAltitude(midnight + apex));
-  $('dayMark').setAttribute('transform', `translate(${pt(dayAngle(apex), 128)})`);
+  const target = { apex: dayAngle(apex) };
+  for (const id in SKY) target[id] = band(crossings(midnight, SKY[id]), target.apex);
+  glideSky(target);
   $('heightText').textContent = `Highest at ${clockTime(midnight + apex)}, ${
     height ? `${Math.abs(height)}° ${height > 0 ? 'above' : 'below'}` : 'level with'} the horizon`;
-  const steady = day.up == null && day.down == null;
-  $('dayMark').style.display = steady && !day.startsAbove ? 'none' : '';
-  $('nightMark').style.display = steady && day.startsAbove ? 'none' : '';
+  $('dayMark').style.opacity = target.daylight.half ? 1 : 0;
+  $('nightMark').style.opacity = target.daylight.half < 180 ? 1 : 0;
   point('sunHand', dayAngle(today));
 
   const next = [0, 1].flatMap(d => {
@@ -108,10 +138,42 @@ function windWords({ speed, from, gust }) {
 }
 
 /* ---------- Temperature ---------- */
+const whole = t => { const r = Math.round(t); return r < 0 ? '−' + -r : String(Math.abs(r)); };
+
+// The usual daily low and high: the past ten years, a week either side of today's date.
+const typicalKey = p => `${p.lat},${p.lon},${new Date().toISOString().slice(5, 10)}`;
+const typicalFor = p => (load('typical') || []).find(t => t.key === typicalKey(p));
+async function loadTypical(here) {
+  if (typicalFor(here)) return;
+  const key = typicalKey(here), today = new Date(), day = ms => new Date(ms).toISOString().slice(0, 10);
+  const middles = range(1, 10).map(back => Date.UTC(today.getUTCFullYear() - back, today.getUTCMonth(), today.getUTCDate()));
+  const each = value => middles.map(value).join(',');            // one request, asking for each year in turn
+  let found;
+  try {
+    found = (await getJSON(`https://archive-api.open-meteo.com/v1/archive?latitude=${each(() => here.lat)}&longitude=${each(() => here.lon)}`
+      + `&start_date=${each(ms => day(ms - 7 * 86400000))}&end_date=${each(ms => day(ms + 7 * 86400000))}`
+      + '&timezone=auto&daily=temperature_2m_min,temperature_2m_max')).map(year => year.daily);
+  } catch { return; }                              // the dial works without it; the next refresh tries again
+  const mean = name => {
+    const all = found.flatMap(d => d[name]).filter(t => t != null);
+    return all.reduce((sum, t) => sum + t, 0) / all.length;
+  };
+  const low = mean('temperature_2m_min'), high = mean('temperature_2m_max');
+  if (Number.isNaN(low) || Number.isNaN(high)) return;
+  save('typical', [{ key, low, high }, ...(load('typical') || []).filter(t => t.key !== key)].slice(0, 8));
+  if (here === place) draw();
+}
+function drawTypical(typical) {
+  $('wall').classList.toggle('has-typical', !!typical);
+  if (!typical) return;
+  const from = tempAngle(typical.low), to = tempAngle(typical.high);
+  $('typical').style.transform = `rotate(${from - 90}deg)`;
+  $('typical').style.strokeDasharray = `${to - from} 360`;
+}
 function tempWords({ now, earlier }) {
-  const t = Math.round(now), words = `${t < 0 ? '−' + -t : Math.abs(t)}°C`;
+  const words = `${whole(now)}°C`;
   if (earlier == null) return words;
-  const change = t - Math.round(earlier);
+  const change = Math.round(now) - Math.round(earlier);
   return change ? `${words}, ${Math.abs(change)}° ${change > 0 ? 'warmer' : 'colder'} than yesterday` : `${words}, same as yesterday`;
 }
 
@@ -139,12 +201,40 @@ function nextTurn(turns, now) {
   const last = turns.at(-1), steps = Math.floor((now - last.t) / HALF_TIDE) + 1;
   return { t: last.t + steps * HALF_TIDE, high: steps % 2 ? !last.high : last.high, estimated: true };
 }
+// Sea level at any moment, as a smooth curve through the hourly values.
+function seaLevel(sea, t) {
+  const x = (t - sea.start) / 3600, i = Math.floor(x), f = x - i;
+  const [a, b, c, d] = [-1, 0, 1, 2].map(n => sea.levels[i + n]);
+  if (a == null || b == null || c == null || d == null) return null;
+  return b + f / 2 * (c - a + f * (2 * a - 5 * b + 4 * c - d + f * (3 * (b - c) + d - a)));
+}
+function tideLevel(sea, now) {
+  const level = sea && seaLevel(sea, now);
+  if (level == null) return null;
+  const midnight = now - secondsToday(now);
+  const day = range(0, 86400, 600).map(t => seaLevel(sea, midnight + t)).filter(l => l != null);
+  return { level, max: Math.max(level, ...day), min: Math.min(level, ...day) };
+}
+function metres(m) {
+  const text = Math.abs(m).toFixed(1);
+  return (text === '0.0' ? '' : m < 0 ? '−' : '+') + text;
+}
+function drawWater(tide) {
+  $('wall').classList.toggle('has-level', !!tide);
+  $('levelText').textContent = tide ? `Sea at ${metres(tide.level)}\u00a0m, today ${metres(tide.min)} to ${metres(tide.max)}\u00a0m` : '';
+  if (!tide) return;
+  const share = (tide.level - tide.min) / (tide.max - tide.min || 1);
+  $('water').style.transform = `translateY(${(TIDE_MARK * (1 - 2 * share)).toFixed(1)}px)`;
+  $('tideMax').textContent = `${metres(tide.max)} m`;
+  $('tideMin').textContent = `${metres(tide.min)} m`;
+}
 function tideAngle(turn, now) {
   const back = Math.min(180, (turn.t - now) / 3600 * HOUR);
   return (turn.high ? 360 : 180) - back;
 }
 
 /* ---------- Hands ---------- */
+let openClock = null;                            // the clock whose card is showing
 const shown = {};
 function point(id, angle) {
   const from = shown[id] ?? angle;
@@ -152,13 +242,14 @@ function point(id, angle) {
   $(id).style.transform = `rotate(${shown[id]}deg)`;
   $(id).classList.remove('unknown');
 }
-const park = id => $(id).classList.add('unknown');
+// Hands wait where they are while a new city loads, then sweep across.
+const park = id => { if (data || failed) $(id).classList.add('unknown'); };
 
 const clockTime = seconds => new Intl.DateTimeFormat('en-IE',
   { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: place.tz }).format(seconds * 1000);
 function duration(seconds) {
   const min = Math.max(0, Math.round(seconds / 60)), h = Math.floor(min / 60);
-  return h ? `${h} h ${min % 60} min` : `${min} min`;
+  return (h ? `${h} h ${min % 60} min` : `${min} min`).replaceAll(' ', '\u00a0');   // keep numbers with their units
 }
 
 function draw() {
@@ -171,15 +262,21 @@ function draw() {
   $('nightMoon').innerHTML = moonIcon(e, 14);     // the small moon on the sun dial
   $('moonText').textContent = `${moonName(e)}, ${Math.round((1 - Math.cos(e * Math.PI / 180)) * 50)}% lit`;
 
+  if (data || failed) drawWater(tideLevel(data?.sea, now));
   const turn = nextTurn(data?.turns, now);
   if (turn) {
     point('tideHand', tideAngle(turn, now));
     $('tideText').textContent = `${turn.high ? 'High' : 'Low'} tide at ${turn.estimated ? 'about ' : ''}${clockTime(turn.t)}, in ${duration(turn.t - now)}`;
   } else {
     park('tideHand');
-    $('tideText').textContent = data ? `No tide data for ${place.name}. Choose somewhere on the coast.`
+    $('tideText').textContent = data ? `No tide data for ${place.name}`
       : failed ? 'Couldn’t load the tide. Trying again shortly.' : 'Loading tide…';
   }
+
+  // Once a reading is over three hours old, say when it's from instead of comparing it.
+  const old = data?.pressureTime && now - data.pressureTime > 3 * 3600 && `, last updated ${
+    new Intl.DateTimeFormat('en-IE', { day: 'numeric', month: 'short', timeZone: place.tz }).format(data.pressureTime * 1000)} ${clockTime(data.pressureTime)}`;
+  const missing = what => failed || data ? `Couldn’t load the ${what}. Trying again shortly.` : `Loading ${what}…`;
 
   if (data?.pressure != null) {
     point('pressureHand', pressureAngle(data.pressure));
@@ -187,35 +284,36 @@ function draw() {
     if (data.earlier != null) {
       point('earlierHand', pressureAngle(data.earlier));
       const change = Math.round(data.pressure) - Math.round(data.earlier);
-      words += change ? `, ${change > 0 ? 'up' : 'down'} ${Math.abs(change)} since yesterday` : ', same as yesterday';
+      if (!old) words += change ? `, ${change > 0 ? 'up' : 'down'} ${Math.abs(change)} since yesterday` : ', same as yesterday';
     } else park('earlierHand');
-    if (now - data.pressureTime > 3 * 3600) {
-      const day = new Intl.DateTimeFormat('en-IE', { day: 'numeric', month: 'short', timeZone: place.tz }).format(data.pressureTime * 1000);
-      words = `${Math.round(data.pressure)} hPa when last updated, ${day} ${clockTime(data.pressureTime)}`;
-    }
-    $('pressureText').textContent = words;
+    $('pressureText').textContent = words + (old || '');
   } else {
     park('pressureHand'); park('earlierHand');
-    $('pressureText').textContent = failed || data ? 'Couldn’t load the pressure. Trying again shortly.' : 'Loading pressure…';
+    $('pressureText').textContent = missing('pressure');
   }
+
+  const typical = typicalFor(place);
+  drawTypical(typical);
+  $('typicalText').textContent = typical ? `Usually ${whole(typical.low)} to ${whole(typical.high)}°C at this time of year` : '';
   if (data?.temp) {
     point('tempHand', tempAngle(data.temp.now));
     if (data.temp.earlier != null) point('tempEarlierHand', tempAngle(data.temp.earlier)); else park('tempEarlierHand');
-    $('tempText').textContent = now - data.pressureTime > 3 * 3600 ? 'Temperature also from the last update' : tempWords(data.temp);
+    $('tempText').textContent = old ? `${whole(data.temp.now)}°C${old}` : tempWords(data.temp);
   } else {
     park('tempHand'); park('tempEarlierHand');
-    $('tempText').textContent = failed ? 'Couldn’t load the temperature. Trying again shortly.' : 'Loading temperature…';
+    $('tempText').textContent = missing('temperature');
   }
 
   if (data?.wind) {
     point('windHand', data.wind.from);
     point('forceHand', forceAngle(beaufort(data.wind.speed)));
-    $('windText').textContent = now - data.pressureTime > 3 * 3600 ? 'Wind also from the last update' : windWords(data.wind);
+    $('windText').textContent = windWords(data.wind) + (old || '');
   } else {
     park('windHand'); park('forceHand');
-    $('windText').textContent = failed ? 'Couldn’t load the wind. Trying again shortly.' : 'Loading wind…';
+    $('windText').textContent = missing('wind');
   }
   $('placeName').textContent = place.name;
+  placeCard();                                   // new words can change a card's size
 }
 
 /* ---------- Data ---------- */
@@ -227,14 +325,20 @@ async function getJSON(url) {
 let retry;
 async function refresh() {
   clearTimeout(retry);
-  const here = place, where = `latitude=${here.lat}&longitude=${here.lon}&timeformat=unixtime`;
+  const here = place;
+  loadTypical(here);
+  const where = `latitude=${here.lat}&longitude=${here.lon}&timeformat=unixtime`;
   const [sea, air] = await Promise.allSettled([
     getJSON(`https://marine-api.open-meteo.com/v1/marine?${where}&hourly=sea_level_height_msl&past_days=1&forecast_days=7`),
     getJSON(`https://api.open-meteo.com/v1/forecast?${where}&current=pressure_msl,temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=pressure_msl,temperature_2m&past_days=2&forecast_days=1`),
   ]);
   if (here !== place) return;                    // the place changed while this was loading
   const next = { ...data, lat: here.lat, lon: here.lon };
-  if (sea.status === 'fulfilled') next.turns = findTurns(sea.value.hourly.time, sea.value.hourly.sea_level_height_msl);
+  if (sea.status === 'fulfilled') {
+    const { time, sea_level_height_msl: levels } = sea.value.hourly;
+    next.turns = findTurns(time, levels);
+    next.sea = { start: time[0], levels };
+  }
   if (air.status === 'fulfilled') {
     const { current, hourly } = air.value;
     next.pressure = current.pressure_msl;
@@ -347,6 +451,60 @@ $('city').addEventListener('focusout', event => {
   if (event.relatedTarget && !$('city').contains(event.relatedTarget)) closeCity(false);
 });
 document.addEventListener('pointerdown', event => { if (!$('city').contains(event.target)) closeCity(false); });
+
+/* ---------- Cards ---------- */
+function placeCard() {
+  if (!openClock) return;
+  const card = $(openClock + 'Card'), dial = $(openClock).querySelector('.case').getBoundingClientRect();
+  const w = card.offsetWidth, h = card.offsetHeight, W = document.documentElement.clientWidth, H = innerHeight, gap = 14, edge = 12;
+  const x = Math.max(edge, Math.min(W - w - edge, dial.left + (dial.width - w) / 2));
+  const y = Math.max(edge, Math.min(H - h - edge, dial.top + (dial.height - h) / 2));
+  // Beside the clock if there's room, otherwise below or above, so its own dial stays in view.
+  const [left, top] = [[dial.right + gap, y], [dial.left - gap - w, y], [x, dial.bottom + gap], [x, dial.top - gap - h]]
+    .find(([l, t]) => l >= edge && l + w <= W - edge && t >= edge && t + h <= H - edge) || [x, y];
+  card.style.left = `${left + scrollX}px`;
+  card.style.top = `${top + scrollY}px`;
+}
+function closeCard(returnFocus = false) {
+  if (!openClock) return;
+  const clock = $(openClock);
+  $(openClock + 'Card').hidden = true;
+  clock.setAttribute('aria-expanded', false);
+  openClock = null;
+  if (returnFocus) clock.focus({ preventScroll: true });
+}
+function toggleCard(id) {
+  const again = openClock === id;
+  closeCard(again);
+  if (again) return;
+  openClock = id;
+  learnt();
+  $(id + 'Card').hidden = false;
+  $(id).setAttribute('aria-expanded', true);
+  placeCard();
+  $(id + 'Card').focus({ preventScroll: true });
+}
+for (const clock of document.querySelectorAll('.clock')) {
+  clock.addEventListener('click', () => toggleCard(clock.id));
+  clock.addEventListener('keydown', event => {
+    if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleCard(clock.id); }
+  });
+}
+document.addEventListener('pointerdown', event => { if (!event.target.closest('.clock, .card')) closeCard(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeCard(true); });
+addEventListener('resize', placeCard);
+tallScreen.addEventListener('change', placeCard);          // after hang() has moved the clocks
+
+// Until someone has opened a card, each visit starts with a short hint that they can.
+function learnt() {
+  save('hintDone', true);
+  $('hint').classList.add('gone');
+}
+if (!load('hintDone')) {
+  $('hint').textContent = `${matchMedia('(hover: none)').matches ? 'Tap' : 'Click'} a clock for its readings`;
+  $('hint').hidden = false;
+  setTimeout(() => $('hint').classList.add('gone'), 15000);  // don't linger on a wall display
+}
 
 /* ---------- Full screen, keeping the display awake ---------- */
 let wake;

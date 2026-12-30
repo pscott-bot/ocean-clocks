@@ -40,9 +40,10 @@ function clock({ id, R, r, face, inner, base = '' }) {
     const g = r + 9 + (R - r - 10) * i / 8;
     return `<circle r="${g}" fill="none" stroke="${i % 3 ? '#8f5d2c' : '#f6d3a0'}" stroke-width="${i % 2 ? .8 : 1.4}" opacity="${i % 3 ? .22 : .35}"/>`;
   }).join('');
-  return `<g id="${id}">
-    <circle r="${R}" cx="16" cy="22" fill="#4b4038" opacity=".42" filter="url(#soft)"/>
-    <circle r="${R}" fill="url(#oak)"/>${grain}
+  return `<g id="${id}" class="clock" role="button" tabindex="0" aria-haspopup="dialog" aria-expanded="false" aria-label="${id[0].toUpperCase() + id.slice(1)} clock">
+    <circle class="halo" r="${R + 7}"/>
+    <circle pointer-events="none" r="${R}" cx="16" cy="22" fill="#4b4038" opacity=".42" filter="url(#soft)"/>
+    <circle class="case" r="${R}" fill="url(#oak)"/>${grain}
     ${base}
     <circle r="${R - .8}" fill="none" stroke="#7d5128" stroke-opacity=".45" stroke-width="1.6"/>
     <circle r="${r + 8}" fill="url(#wallInside)"/>
@@ -64,6 +65,8 @@ const defs = `<defs>
   <radialGradient id="ochre" cx=".45" cy=".3" r=".85"><stop stop-color="#dba544"/><stop offset="1" stop-color="#bd8428"/></radialGradient>
   <radialGradient id="sky" cx=".45" cy=".3" r=".85"><stop stop-color="#c6dade"/><stop offset="1" stop-color="#9dbac3"/></radialGradient>
   <radialGradient id="rust" cx=".45" cy=".3" r=".85"><stop stop-color="#b5644a"/><stop offset="1" stop-color="#87402f"/></radialGradient>
+  <linearGradient id="sea" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="380"><stop stop-color="#2f7d92"/><stop offset="1" stop-color="#153f5f"/></linearGradient>
+  <clipPath id="tideFace"><circle r="302"/></clipPath>
   <radialGradient id="edge"><stop offset=".9" stop-opacity="0"/><stop offset="1" stop-opacity=".2"/></radialGradient>
   <linearGradient id="glass" x1=".1" y1="0" x2=".8" y2="1"><stop stop-color="#fff" stop-opacity=".13"/><stop offset=".38" stop-color="#fff" stop-opacity=".05"/><stop offset=".385" stop-color="#fff" stop-opacity="0"/></linearGradient>
   <linearGradient id="bolt" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#8d6530"/><stop offset=".4" stop-color="#d3a45c"/><stop offset="1" stop-color="#b98743"/></linearGradient>
@@ -112,7 +115,20 @@ const kayak = `
     <ellipse cx="31" cy="-11" rx="8" ry="3.4" transform="rotate(21 31 -11)" fill="#eda78c"/>
     <path d="M-9 -16 Q-11 -26 0 -27 Q11 -26 9 -14 Q0 -8 -9 -16Z" fill="#22324f"/><circle cy="-22" r="5.6" fill="#7a4436"/>
   </g>`;
+// The face fills with water: its surface sits between today's lowest and highest marks.
+const TIDE_MARK = 165;
+const tideWater = `
+  <g clip-path="url(#tideFace)"><g id="water">
+    <path d="M-400 0 ${'q20 -9 40 0 t40 0 '.repeat(10)}V700 H-400Z" fill="url(#sea)"/>
+    <path d="M-400 0 ${'q20 -9 40 0 t40 0 '.repeat(10)}" fill="none" stroke="#d9eef0" stroke-opacity=".7" stroke-width="1.8"/>
+  </g></g>
+  <g id="tideRange" fill="#e8e4df" font-size="14" font-weight="500" text-anchor="middle">
+    <path d="M-250 ${-TIDE_MARK} H250 M-250 ${TIDE_MARK} H250" stroke="#e8e4df" stroke-opacity=".55" stroke-width="1.2" stroke-dasharray="2 6" stroke-linecap="round"/>
+    <text x="-178" y="${-TIDE_MARK - 7}" letter-spacing="1.2">MAX</text><text id="tideMax" x="180" y="${-TIDE_MARK - 7}"></text>
+    <text x="-184" y="${TIDE_MARK + 19}" letter-spacing="1.2">MIN</text><text id="tideMin" x="176" y="${TIDE_MARK + 19}"></text>
+  </g>`;
 const tideDial = `
+  ${tideWater}
   ${kayak}
   <g fill="#e8e4df">
     ${curvedText('<tspan font-weight="700">HIGH</tspan> TIDE', -40, 40, 256, 'font-size="25" letter-spacing="2.4"')}
@@ -206,10 +222,12 @@ const windDial = `
     <circle r="12" fill="#8d6530"/><circle r="8" fill="#efdcbc"/>
   </g>`;
 
-/* Temperature: 10 °C is straight up and each degree is 4.5 degrees round. The thin hand is this time yesterday. */
+/* Temperature: 10 °C is straight up and each degree is 4.5 degrees round. The thin hand is this time yesterday,
+   and the pale band is the usual low to high for the time of year. */
 const tempAngle = celsius => (Math.min(42, Math.max(-22, celsius)) - 10) * 4.5;
 const CREAM = '#f8eadc';
 const tempDial = `
+  <circle id="typical" r="217" fill="none" stroke="#f3c58a" stroke-width="17" pathLength="360"/>
   <g fill="${CREAM}">
     ${range(-20, 40, 2).map(t => { const [x, y] = pt(tempAngle(t), 217); return `<circle cx="${x}" cy="${y}" r="${t % 10 ? 1.3 : 2.8}"/>`; }).join('')}
     ${range(-20, 40, 10).map(t => { const [x, y] = pt(tempAngle(t), 188); return `<text x="${x}" y="${y + 8}" text-anchor="middle" font-size="22">${t < 0 ? '−' + -t : t}</text>`; }).join('')}
@@ -242,7 +260,7 @@ document.getElementById('wall').innerHTML = defs +
 
 /* Where each clock hangs. Keep the wide and tall viewBox sizes in step with .stage in styles.css. */
 const walls = {
-  wide: { view: '210 150 2025 1440', moon: [570, 497], tide: [1230, 520], sun: [1885, 490], pressure: [640, 1097], temperature: [1230, 1152], wind: [1815, 1085] },
+  wide: { view: '210 150 2025 1310', moon: [570, 497], tide: [1230, 520], sun: [1885, 490], pressure: [640, 1097], temperature: [1230, 1152], wind: [1815, 1085] },
   tall: { view: '255 167 1453 2143', moon: [600, 512], tide: [1316, 790], pressure: [671, 1122], sun: [1330, 1430], wind: [690, 1702], temperature: [1290, 1995] },
 };
 const tallScreen = matchMedia('(max-aspect-ratio: 1/1)');

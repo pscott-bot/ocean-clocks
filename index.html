@@ -5,27 +5,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sun, moon, tide and weather clocks</title>
 <meta name="theme-color" content="#cfd0d0">
-<link rel="stylesheet" href="styles.css?v=4">
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 <main class="stage">
-  <svg id="wall" viewBox="210 150 2025 1440" role="img" aria-labelledby="moonText tideText sunText heightText pressureText tempText windText"></svg>
-  <div class="readings" id="readings">
-    <div>
-      <p id="moonText"></p>
-      <p id="pressureText">Loading pressure…</p>
-    </div>
-    <div>
-      <p id="tideText">Loading tide…</p>
-      <p id="tempText">Loading temperature…</p>
-    </div>
-    <div>
-      <p id="sunText"></p>
-      <p id="heightText"></p>
-      <p id="windText">Loading wind…</p>
-    </div>
-  </div>
+  <svg id="wall" viewBox="210 150 2025 1310" role="group" aria-label="Clocks"></svg>
 </main>
+
+<section class="card" id="moonCard" role="dialog" aria-labelledby="moonTitle" tabindex="-1" hidden>
+  <h2 id="moonTitle">Moon</h2>
+  <p id="moonText"></p>
+</section>
+<section class="card" id="tideCard" role="dialog" aria-labelledby="tideTitle" tabindex="-1" hidden>
+  <h2 id="tideTitle">Tide</h2>
+  <p id="tideText">Loading tide…</p>
+  <p id="levelText"></p>
+</section>
+<section class="card" id="sunCard" role="dialog" aria-labelledby="sunTitle" tabindex="-1" hidden>
+  <h2 id="sunTitle">Sun</h2>
+  <p id="sunText"></p>
+  <p id="heightText"></p>
+</section>
+<section class="card" id="pressureCard" role="dialog" aria-labelledby="pressureTitle" tabindex="-1" hidden>
+  <h2 id="pressureTitle">Pressure</h2>
+  <p id="pressureText">Loading pressure…</p>
+</section>
+<section class="card" id="temperatureCard" role="dialog" aria-labelledby="temperatureTitle" tabindex="-1" hidden>
+  <h2 id="temperatureTitle">Temperature</h2>
+  <p id="tempText">Loading temperature…</p>
+  <p id="typicalText"></p>
+</section>
+<section class="card" id="windCard" role="dialog" aria-labelledby="windTitle" tabindex="-1" hidden>
+  <h2 id="windTitle">Wind</h2>
+  <p id="windText">Loading wind…</p>
+</section>
 
 <div class="city" id="city">
   <button type="button" id="cityButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="cityPanel"><span id="placeName"></span></button>
@@ -36,12 +49,13 @@
       <ul id="results" role="listbox" aria-label="Cities" hidden></ul>
       <p id="searchNote" role="status"></p>
     </form>
-    <p class="note">Tide times come from a sea-level model and can be out by a while. Don’t use them for navigation or safety. Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.</p>
+    <p class="note">Tides come from a sea-level model and can be out by a while. Don’t use them for navigation or safety. Heights are measured from average sea level, so they read lower than in tide tables. Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.</p>
   </div>
 </div>
+<p id="hint" hidden></p>
 <button type="button" id="fullscreen">Full screen</button>
 
-<script src="dials.js?v=4"></script>
-<script src="script.js?v=4"></script>
+<script src="dials.js?v=5"></script>
+<script src="script.js?v=5"></script>
 </body>
 </html>
