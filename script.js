@@ -32,6 +32,67 @@ function moonName(e) {
   return e < 90 ? 'Waxing crescent' : e < 180 ? 'Waxing gibbous' : e < 270 ? 'Waning gibbous' : 'Waning crescent';
 }
 
+/* ---------- Sun ---------- */
+function sunAltitude(seconds) {
+  const s = d => Math.sin(d * Math.PI / 180), c = d => Math.cos(d * Math.PI / 180);
+  const n = seconds / 86400 + 2440587.5 - 2451545;
+  const g = 357.528 + .9856003 * n, L = 280.46 + .9856474 * n + 1.915 * s(g) + .02 * s(2 * g);
+  const tilt = 23.439, declination = Math.asin(s(tilt) * s(L));
+  const ascension = Math.atan2(c(tilt) * s(L), c(L)) * 180 / Math.PI;
+  const hourAngle = (18.697374558 + 24.06570982441908 * n) * 15 + place.lon - ascension;
+  return Math.asin(s(place.lat) * Math.sin(declination) + c(place.lat) * Math.cos(declination) * c(hourAngle)) * 180 / Math.PI;
+}
+function secondsToday(now) {
+  const parts = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23', timeZone: place.tz }).formatToParts(now * 1000);
+  const get = type => +parts.find(p => p.type === type).value;
+  return get('hour') * 3600 + get('minute') * 60 + get('second');
+}
+// When the sun climbs above and drops below an altitude, in seconds after midnight.
+function crossings(midnight, altitude) {
+  const STEP = 600, found = { up: null, down: null, startsAbove: sunAltitude(midnight) > altitude };
+  let before = sunAltitude(midnight) - altitude;
+  for (let t = STEP; t <= 86400; t += STEP) {
+    const after = sunAltitude(midnight + t) - altitude;
+    if ((before > 0) !== (after > 0)) found[after > 0 ? 'up' : 'down'] = t - STEP * after / (after - before);
+    before = after;
+  }
+  return found;
+}
+function sector({ up, down, startsAbove }, r) {
+  if (up == null && down == null) return startsAbove ? `M0 ${-r} A${r} ${r} 0 1 1 0 ${r} A${r} ${r} 0 1 1 0 ${-r}Z` : '';
+  const from = up ?? 0;
+  let to = down ?? 86400;
+  if (to < from) to += 86400;
+  return `${arc(dayAngle(from), dayAngle(to), r)} L0 0Z`;
+}
+const HORIZON = -.833;                           // allows for refraction and the sun's own width
+function drawSun(now) {
+  const today = secondsToday(now), midnight = now - today;
+  const day = crossings(midnight, HORIZON);
+  $('duskOuter').setAttribute('d', sector(crossings(midnight, -12), 172));
+  $('duskInner').setAttribute('d', sector(crossings(midnight, -6), 172));
+  $('daylight').setAttribute('d', sector(day, 172));
+  const steady = day.up == null && day.down == null;
+  $('dayMark').style.display = steady && !day.startsAbove ? 'none' : '';
+  $('nightMark').style.display = steady && day.startsAbove ? 'none' : '';
+  point('sunHand', dayAngle(today));
+
+  const next = [0, 1].flatMap(d => {
+    const { up, down } = crossings(midnight + d * 86400, HORIZON);
+    return [['Sunrise', up], ['Sunset', down]].filter(([, t]) => t != null).map(([name, t]) => ({ name, t: midnight + d * 86400 + t }));
+  }).filter(event => event.t > now).sort((a, b) => a.t - b.t)[0];
+  $('sunText').textContent = next ? `${next.name} at ${clockTime(next.t)}, in ${duration(next.t - now)}`
+    : day.startsAbove ? 'The sun stays up all day' : 'The sun stays down all day';
+}
+
+/* ---------- Wind ---------- */
+const beaufort = kmh => (kmh / 3.6 / .836) ** (2 / 3);
+const WINDS = ['Northerly', 'North-easterly', 'Easterly', 'South-easterly', 'Southerly', 'South-westerly', 'Westerly', 'North-westerly'];
+function windWords({ speed, from, gust }) {
+  const force = Math.min(12, Math.round(beaufort(speed)));
+  return force ? `${WINDS[Math.round(from / 45) % 8]}, force ${force}, gusts ${Math.round(gust)} km/h` : 'Calm';
+}
+
 /* ---------- Tide ---------- */
 // High and low waters from hourly sea levels, fitting a parabola through each peak.
 function findTurns(times, levels) {
@@ -81,8 +142,11 @@ function duration(seconds) {
 function draw() {
   const now = Date.now() / 1000;
 
+  drawSun(now);
+
   const e = moonElongation(now * 1000);
   point('moonHand', e + 180);
+  $('nightMoon').innerHTML = moonIcon(e, 14);     // the small moon on the sun dial
   $('moonText').textContent = `${moonName(e)}, ${Math.round((1 - Math.cos(e * Math.PI / 180)) * 50)}% lit`;
 
   const turn = nextTurn(data?.turns, now);
@@ -112,6 +176,14 @@ function draw() {
     park('pressureHand'); park('earlierHand');
     $('pressureText').textContent = failed || data ? 'Couldn’t load the pressure. Trying again shortly.' : 'Loading pressure…';
   }
+  if (data?.wind) {
+    point('windHand', data.wind.from);
+    point('forceHand', forceAngle(beaufort(data.wind.speed)));
+    $('windText').textContent = now - data.pressureTime > 3 * 3600 ? 'Wind also from the last update' : windWords(data.wind);
+  } else {
+    park('windHand'); park('forceHand');
+    $('windText').textContent = failed ? 'Couldn’t load the wind. Trying again shortly.' : 'Loading wind…';
+  }
   $('placeName').textContent = place.name;
 }
 
@@ -127,7 +199,7 @@ async function refresh() {
   const here = place, where = `latitude=${here.lat}&longitude=${here.lon}&timeformat=unixtime`;
   const [sea, air] = await Promise.allSettled([
     getJSON(`https://marine-api.open-meteo.com/v1/marine?${where}&hourly=sea_level_height_msl&past_days=1&forecast_days=7`),
-    getJSON(`https://api.open-meteo.com/v1/forecast?${where}&current=pressure_msl&hourly=pressure_msl&past_days=2&forecast_days=1`),
+    getJSON(`https://api.open-meteo.com/v1/forecast?${where}&current=pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=pressure_msl&past_days=2&forecast_days=1`),
   ]);
   if (here !== place) return;                    // the place changed while this was loading
   const next = { ...data, lat: here.lat, lon: here.lon };
@@ -136,6 +208,7 @@ async function refresh() {
     const { current, hourly } = air.value;
     next.pressure = current.pressure_msl;
     next.pressureTime = current.time;
+    next.wind = { speed: current.wind_speed_10m, from: current.wind_direction_10m, gust: current.wind_gusts_10m };
     const i = hourly.time.findIndex(t => t >= current.time - 86400);
     next.earlier = i < 0 ? null : hourly.pressure_msl[i];
   }

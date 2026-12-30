@@ -35,12 +35,12 @@ function moonIcon(elong, R) {
 }
 
 // Wooden case, dial face, then glass over everything passed as `inner`.
-function clock({ x, y, R, r, face, inner, base = '' }) {
+function clock({ id, R, r, face, inner, base = '' }) {
   const grain = range(0, 8).map(i => {
     const g = r + 9 + (R - r - 10) * i / 8;
     return `<circle r="${g}" fill="none" stroke="${i % 3 ? '#8f5d2c' : '#f6d3a0'}" stroke-width="${i % 2 ? .8 : 1.4}" opacity="${i % 3 ? .22 : .35}"/>`;
   }).join('');
-  return `<g transform="translate(${x} ${y})">
+  return `<g id="${id}">
     <circle r="${R}" cx="16" cy="22" fill="#4b4038" opacity=".42" filter="url(#soft)"/>
     <circle r="${R}" fill="url(#oak)"/>${grain}
     ${base}
@@ -61,6 +61,8 @@ const defs = `<defs>
   <radialGradient id="green" cx=".4" cy=".3" r=".85"><stop stop-color="#24403b"/><stop offset="1" stop-color="#172b28"/></radialGradient>
   <radialGradient id="navy" cx=".55" cy=".2" r=".95"><stop stop-color="#3d557e"/><stop offset=".5" stop-color="#2a3e62"/><stop offset="1" stop-color="#1c2943"/></radialGradient>
   <radialGradient id="white" cx=".5" cy=".4" r=".75"><stop stop-color="#faf6f4"/><stop offset="1" stop-color="#eee5e0"/></radialGradient>
+  <radialGradient id="ochre" cx=".45" cy=".3" r=".85"><stop stop-color="#dba544"/><stop offset="1" stop-color="#bd8428"/></radialGradient>
+  <radialGradient id="sky" cx=".45" cy=".3" r=".85"><stop stop-color="#c6dade"/><stop offset="1" stop-color="#9dbac3"/></radialGradient>
   <radialGradient id="edge"><stop offset=".9" stop-opacity="0"/><stop offset="1" stop-opacity=".2"/></radialGradient>
   <linearGradient id="glass" x1=".1" y1="0" x2=".8" y2="1"><stop stop-color="#fff" stop-opacity=".13"/><stop offset=".38" stop-color="#fff" stop-opacity=".05"/><stop offset=".385" stop-color="#fff" stop-opacity="0"/></linearGradient>
   <linearGradient id="bolt" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#8d6530"/><stop offset=".4" stop-color="#d3a45c"/><stop offset="1" stop-color="#b98743"/></linearGradient>
@@ -158,7 +160,68 @@ const pressureDial = `
 
 const navyBase = `<path d="${arc(122, 238, (271 + 253) / 2)}" fill="none" stroke="#20253a" stroke-width="18"/>`;
 
+/* Sun: a 24-hour dial with midday at the top. script.js sets the shaded sectors for the day. */
+const dayAngle = seconds => seconds / 240 + 180;
+const SUN_INK = '#3d2a12';
+const sunDial = `
+  <circle r="172" fill="#2c2944"/>
+  <path id="duskOuter" fill="#5a4560"/><path id="duskInner" fill="#a8604f"/><path id="daylight" fill="#efbd55"/>
+  <circle r="172" fill="none" stroke="${SUN_INK}" stroke-opacity=".5" stroke-width="1.2"/>
+  <g id="dayMark" transform="translate(0 -128)" fill="none" stroke="${SUN_INK}" stroke-width="1.8" stroke-linecap="round">
+    <circle r="9"/>${range(0, 330, 30).map(a => `<path d="M${pt(a, 14)} L${pt(a, 18)}"/>`).join('')}</g>
+  <g id="nightMark" transform="translate(0 128)"><circle r="14" fill="#f2f3ee" fill-opacity=".07" stroke="#f2f3ee" stroke-opacity=".4"/><g id="nightMoon"></g></g>
+  <g fill="${SUN_INK}">
+    ${range(0, 23).map(h => { const [x, y] = pt(dayAngle(h * 3600), 183); return `<circle cx="${x}" cy="${y}" r="${h % 2 ? 1.3 : 2.4}"/>`; }).join('')}
+    ${range(2, 22, 2).filter(h => h !== 12).map(h => { const [x, y] = pt(dayAngle(h * 3600), 209); return `<text x="${x}" y="${y + 6.5}" text-anchor="middle" font-size="18">${h}</text>`; }).join('')}
+    ${curvedText('<tspan font-weight="700">MID</tspan>DAY', -40, 40, 203, 'font-size="21" letter-spacing="2"')}
+    ${curvedText('<tspan font-weight="700">MID</tspan>NIGHT', 220, 140, 217, 'font-size="21" letter-spacing="2"')}
+  </g>
+  <g filter="url(#handShadow)"><g class="hand" id="sunHand">
+    <rect x="-5" y="-150" width="10" height="172" rx="5" fill="#fbf3e2"/>
+    <circle cy="-150" r="14" fill="#fbf3e2"/><circle cy="-150" r="8.5" fill="#d98a1f"/>
+  </g><circle r="12" fill="#8d6530"/><circle r="8" fill="#efdcbc"/></g>`;
+
+/* Wind: the vane points to where the wind comes from; the thin needle shows the Beaufort force. */
+const forceAngle = force => Math.min(12, force) * 22.5 - 135;
+const WIND_INK = '#22344a';
+const windDial = `
+  <g fill="${WIND_INK}" text-anchor="middle">
+    ${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].map((name, i) => {
+      const [x, y] = pt(i * 45, i % 2 ? 196 : 198), size = i % 2 ? 17 : 29;
+      return `<text x="${x}" y="${y + size * .36}" font-size="${size}" font-weight="${i % 2 ? 400 : 700}">${name}</text>`;
+    }).join('')}
+    ${range(0, 350, 10).map(a => { const [x, y] = pt(a, 226); return `<circle cx="${x}" cy="${y}" r="${a % 30 ? 1.2 : 2.4}"/>`; }).join('')}
+    ${curvedText('WIND FROM', -50, 50, 158, 'font-size="13" font-weight="500" letter-spacing="1.8"')}
+    ${range(0, 12).map(f => { const [x, y] = pt(forceAngle(f), 97); return `<text x="${x}" y="${y + 5}" font-size="14">${f}</text>`; }).join('')}
+    <text y="101" font-size="12" font-weight="500" letter-spacing="1.6">FORCE</text>
+  </g>
+  <path d="${arc(-135, 135, 118)}" fill="none" stroke="${WIND_INK}" stroke-width="1.2"/>
+  <g fill="none" stroke="${WIND_INK}" stroke-width="1.6" stroke-linecap="round" transform="translate(0 143)">
+    <path d="M-26 -5 H10 a6 6 0 1 0 -6 -6 M-18 2 H22 a6 6 0 1 1 -6 6 M-26 9 H2"/></g>
+  <g filter="url(#handShadow)">
+    <g class="hand unknown" id="forceHand"><path d="M-1.6 22 L-.8 -84 H.8 L1.6 22Z" fill="#1c2636"/></g>
+    <g class="hand unknown" id="windHand">
+      <path d="M0 -178 L15 -140 L4 -146 V96 L17 112 V146 L0 130 L-17 146 V112 L-4 96 V-146 L-15 -140Z" fill="#c08c49" stroke="#4a3216" stroke-width="1.5" stroke-linejoin="round"/></g>
+    <circle r="12" fill="#8d6530"/><circle r="8" fill="#efdcbc"/>
+  </g>`;
+
 document.getElementById('wall').innerHTML = defs +
-  clock({ x: 600, y: 512, R: 285, r: 250, face: 'green', inner: moonDial }) +
-  clock({ x: 1316, y: 808, R: 332, r: 302, face: 'navy', inner: tideDial }) +
-  clock({ x: 671, y: 1122, R: 271, r: 245, face: 'white', inner: pressureDial, base: navyBase });
+  clock({ id: 'moon', R: 285, r: 250, face: 'green', inner: moonDial }) +
+  clock({ id: 'tide', R: 332, r: 302, face: 'navy', inner: tideDial }) +
+  clock({ id: 'pressure', R: 271, r: 245, face: 'white', inner: pressureDial, base: navyBase }) +
+  clock({ id: 'sun', R: 275, r: 243, face: 'ochre', inner: sunDial }) +
+  clock({ id: 'wind', R: 262, r: 236, face: 'sky', inner: windDial });
+
+/* Where each clock hangs. Keep the wide and tall viewBox sizes in step with .stage in styles.css. */
+const walls = {
+  wide: { view: '240 160 1925 1310', moon: [600, 512], tide: [1230, 790], pressure: [671, 1122], sun: [1815, 495], wind: [1785, 1110] },
+  tall: { view: '255 167 1453 1870', moon: [600, 512], tide: [1316, 790], pressure: [671, 1122], sun: [1330, 1430], wind: [690, 1702] },
+};
+const tallScreen = matchMedia('(max-aspect-ratio: 1/1)');
+function hang() {
+  const { view, ...spots } = walls[tallScreen.matches ? 'tall' : 'wide'];
+  document.getElementById('wall').setAttribute('viewBox', view);
+  for (const [id, [x, y]] of Object.entries(spots)) document.getElementById(id).setAttribute('transform', `translate(${x} ${y})`);
+}
+tallScreen.addEventListener('change', hang);
+hang();

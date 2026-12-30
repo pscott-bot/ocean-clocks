@@ -17,7 +17,7 @@ body {
 }
 .stage {
   position: relative;
-  width: min(100vw, calc(100dvh * 1453 / 1286));
+  width: min(100vw, calc(100dvh * 1925 / 1310));
   container-type: inline-size;
 }
 #wall { display: block; width: 100%; height: auto; font-family: var(--font); }
@@ -26,10 +26,10 @@ body {
 
 .readings {
   position: absolute;
-  left: 54%;
-  top: 83%;
-  width: 40%;
-  font-size: clamp(12px, 1.75cqw, 30px);
+  left: 39%;
+  top: 77.5%;
+  width: 28%;
+  font-size: clamp(11px, 1.3cqw, 30px);
   line-height: 1.35;
 }
 .readings p { margin: 0 0 .3em; }
@@ -83,8 +83,8 @@ dialog button, dialog input[type=search] { background: #fff; }
 .note a { color: inherit; }
 
 @media (max-aspect-ratio: 1/1) {
-  .stage { padding: 72px 0 32px; }
-  .readings { position: static; width: auto; padding: 16px 24px 0; font-size: clamp(16px, 2.4cqw, 26px); }
+  .stage { width: min(100vw, max(320px, calc((100dvh - 300px) * 1453 / 1870))); padding: 72px 0 32px; }
+  .readings { position: static; width: auto; padding: 16px 24px 0; font-size: clamp(16px, 2.8cqw, 26px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .hand, .controls { transition: none; }
