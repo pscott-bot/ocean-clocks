@@ -63,6 +63,7 @@ const defs = `<defs>
   <radialGradient id="white" cx=".5" cy=".4" r=".75"><stop stop-color="#faf6f4"/><stop offset="1" stop-color="#eee5e0"/></radialGradient>
   <radialGradient id="ochre" cx=".45" cy=".3" r=".85"><stop stop-color="#dba544"/><stop offset="1" stop-color="#bd8428"/></radialGradient>
   <radialGradient id="sky" cx=".45" cy=".3" r=".85"><stop stop-color="#c6dade"/><stop offset="1" stop-color="#9dbac3"/></radialGradient>
+  <radialGradient id="rust" cx=".45" cy=".3" r=".85"><stop stop-color="#b5644a"/><stop offset="1" stop-color="#87402f"/></radialGradient>
   <radialGradient id="edge"><stop offset=".9" stop-opacity="0"/><stop offset="1" stop-opacity=".2"/></radialGradient>
   <linearGradient id="glass" x1=".1" y1="0" x2=".8" y2="1"><stop stop-color="#fff" stop-opacity=".13"/><stop offset=".38" stop-color="#fff" stop-opacity=".05"/><stop offset=".385" stop-color="#fff" stop-opacity="0"/></linearGradient>
   <linearGradient id="bolt" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#8d6530"/><stop offset=".4" stop-color="#d3a45c"/><stop offset="1" stop-color="#b98743"/></linearGradient>
@@ -160,7 +161,7 @@ const pressureDial = `
 
 const navyBase = `<path d="${arc(122, 238, (271 + 253) / 2)}" fill="none" stroke="#20253a" stroke-width="18"/>`;
 
-/* Sun: a 24-hour dial with midday at the top. script.js sets the shaded sectors for the day. */
+/* Sun: a 24-hour dial with midday at the top. script.js shades the day and puts the sun symbol at its highest point. */
 const dayAngle = seconds => seconds / 240 + 180;
 const SUN_INK = '#3d2a12';
 const sunDial = `
@@ -205,17 +206,44 @@ const windDial = `
     <circle r="12" fill="#8d6530"/><circle r="8" fill="#efdcbc"/>
   </g>`;
 
+/* Temperature: 10 °C is straight up and each degree is 4.5 degrees round. The thin hand is this time yesterday. */
+const tempAngle = celsius => (Math.min(42, Math.max(-22, celsius)) - 10) * 4.5;
+const CREAM = '#f8eadc';
+const tempDial = `
+  <g fill="${CREAM}">
+    ${range(-20, 40, 2).map(t => { const [x, y] = pt(tempAngle(t), 217); return `<circle cx="${x}" cy="${y}" r="${t % 10 ? 1.3 : 2.8}"/>`; }).join('')}
+    ${range(-20, 40, 10).map(t => { const [x, y] = pt(tempAngle(t), 188); return `<text x="${x}" y="${y + 8}" text-anchor="middle" font-size="22">${t < 0 ? '−' + -t : t}</text>`; }).join('')}
+    ${curvedText('COLDER', 270, 330, 138, 'font-size="12.5" font-weight="500" letter-spacing="1.6"')}
+    ${curvedText('WARMER', 30, 90, 138, 'font-size="12.5" font-weight="500" letter-spacing="1.6"')}
+    ${arrowHead(254, 142, 5, -1)}${arrowHead(106, 142, 5)}
+    <text y="140" text-anchor="middle" font-size="25" letter-spacing="1"><tspan font-weight="700">°C</tspan></text>
+  </g>
+  <g fill="none" stroke="${CREAM}" stroke-width="1.3" stroke-linecap="round">
+    <path d="${arc(255, 276, 142)}"/><path d="${arc(84, 105, 142)}"/>
+    <g transform="translate(${pt(200, 184)})" stroke-width="1.8">${range(0, 300, 60).map(a =>
+      `<path transform="rotate(${a})" d="M0 0 V-17 M-4.5 -15 L0 -10.5 L4.5 -15"/>`).join('')}</g>
+    <g transform="translate(${pt(160, 184)})" stroke-width="1.8"><circle r="8.5"/>${range(0, 330, 30).map(a =>
+      `<path d="M${pt(a, 13)} L${pt(a, 17)}"/>`).join('')}</g>
+  </g>
+  <g filter="url(#handShadow)">
+    <g class="hand unknown" id="tempEarlierHand"><path d="M-1.6 24 L-.9 -160 H.9 L1.6 24Z" fill="${CREAM}"/></g>
+    <g class="hand unknown" id="tempHand">
+      <rect x="-7.5" y="-166" width="15" height="170" rx="7.5" fill="${CREAM}"/><circle r="21" fill="${CREAM}"/>
+      <rect x="-2.5" y="-150" width="5" height="150" rx="2.5" fill="#c0392b"/><circle r="13.5" fill="#c0392b"/></g>
+  </g>`;
+
 document.getElementById('wall').innerHTML = defs +
   clock({ id: 'moon', R: 285, r: 250, face: 'green', inner: moonDial }) +
   clock({ id: 'tide', R: 332, r: 302, face: 'navy', inner: tideDial }) +
   clock({ id: 'pressure', R: 271, r: 245, face: 'white', inner: pressureDial, base: navyBase }) +
   clock({ id: 'sun', R: 275, r: 243, face: 'ochre', inner: sunDial }) +
-  clock({ id: 'wind', R: 262, r: 236, face: 'sky', inner: windDial });
+  clock({ id: 'wind', R: 262, r: 236, face: 'sky', inner: windDial }) +
+  clock({ id: 'temperature', R: 262, r: 236, face: 'rust', inner: tempDial });
 
 /* Where each clock hangs. Keep the wide and tall viewBox sizes in step with .stage in styles.css. */
 const walls = {
-  wide: { view: '240 160 1925 1310', moon: [600, 512], tide: [1230, 790], pressure: [671, 1122], sun: [1815, 495], wind: [1785, 1110] },
-  tall: { view: '255 167 1453 1870', moon: [600, 512], tide: [1316, 790], pressure: [671, 1122], sun: [1330, 1430], wind: [690, 1702] },
+  wide: { view: '210 150 2025 1440', moon: [570, 497], tide: [1230, 520], sun: [1885, 490], pressure: [640, 1097], temperature: [1230, 1152], wind: [1815, 1085] },
+  tall: { view: '255 167 1453 2143', moon: [600, 512], tide: [1316, 790], pressure: [671, 1122], sun: [1330, 1430], wind: [690, 1702], temperature: [1290, 1995] },
 };
 const tallScreen = matchMedia('(max-aspect-ratio: 1/1)');
 function hang() {

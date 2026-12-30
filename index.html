@@ -3,44 +3,45 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sun, moon, tide, pressure and wind</title>
+<title>Sun, moon, tide and weather clocks</title>
 <meta name="theme-color" content="#cfd0d0">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 <main class="stage">
-  <svg id="wall" viewBox="240 160 1925 1310" role="img" aria-labelledby="sunText moonText tideText pressureText windText"></svg>
+  <svg id="wall" viewBox="210 150 2025 1440" role="img" aria-labelledby="moonText tideText sunText heightText pressureText tempText windText"></svg>
   <div class="readings" id="readings">
-    <p id="sunText"></p>
-    <p id="moonText"></p>
-    <p id="tideText">Loading tide…</p>
-    <p id="pressureText">Loading pressure…</p>
-    <p id="windText">Loading wind…</p>
+    <div>
+      <p id="moonText"></p>
+      <p id="pressureText">Loading pressure…</p>
+    </div>
+    <div>
+      <p id="tideText">Loading tide…</p>
+      <p id="tempText">Loading temperature…</p>
+    </div>
+    <div>
+      <p id="sunText"></p>
+      <p id="heightText"></p>
+      <p id="windText">Loading wind…</p>
+    </div>
   </div>
 </main>
 
-<nav class="controls" id="controls">
-  <button type="button" id="openSettings">Settings</button>
-  <button type="button" id="fullscreen">Full screen</button>
-</nav>
+<div class="city" id="city">
+  <button type="button" id="cityButton" aria-haspopup="dialog" aria-expanded="false" aria-controls="cityPanel"><span id="placeName"></span></button>
+  <div id="cityPanel" role="dialog" aria-label="Choose a city" hidden>
+    <form id="search">
+      <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="Type a city" aria-label="City"
+        role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list" aria-describedby="searchNote">
+      <ul id="results" role="listbox" aria-label="Cities" hidden></ul>
+      <p id="searchNote" role="status"></p>
+    </form>
+    <p class="note">Tide times come from a sea-level model and can be out by a while. Don’t use them for navigation or safety. Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.</p>
+  </div>
+</div>
+<button type="button" id="fullscreen">Full screen</button>
 
-<dialog id="settings" aria-labelledby="settingsTitle">
-  <h1 id="settingsTitle">Settings</h1>
-  <p>Sun, tide, pressure and wind are for <strong id="placeName"></strong>.</p>
-  <form id="search">
-    <label for="query">Change place</label>
-    <div class="row">
-      <input id="query" type="search" autocomplete="off" placeholder="A town on the coast">
-      <button type="submit">Search</button>
-    </div>
-  </form>
-  <ul id="results" aria-live="polite"></ul>
-  <label class="check"><input type="checkbox" id="showReadings"> Show readings in words</label>
-  <p class="note">Tide times come from a sea-level model and can be out by a while. Don’t use them for navigation or safety. Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.</p>
-  <button type="button" id="closeSettings">Done</button>
-</dialog>
-
-<script src="dials.js?v=3"></script>
-<script src="script.js?v=3"></script>
+<script src="dials.js?v=4"></script>
+<script src="script.js?v=4"></script>
 </body>
 </html>

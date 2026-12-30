@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const HALF_TIDE = 6.2103 * 3600;                 // average seconds from high to low water
-const DUBLIN = { name: 'Dublin Bay', lat: 53.3, lon: -6.1, tz: 'Europe/Dublin' };
+const DUBLIN = { name: 'Dublin Bay', detail: 'Ireland', lat: 53.3, lon: -6.1, tz: 'Europe/Dublin' };
 
 const load = key => { try { return JSON.parse(localStorage.getItem('oceanClocks.' + key)); } catch { return null; } };
 const save = (key, value) => { try { localStorage.setItem('oceanClocks.' + key, JSON.stringify(value)); } catch {} };
@@ -33,14 +33,24 @@ function moonName(e) {
 }
 
 /* ---------- Sun ---------- */
-function sunAltitude(seconds) {
+function sunPosition(seconds) {
   const s = d => Math.sin(d * Math.PI / 180), c = d => Math.cos(d * Math.PI / 180);
   const n = seconds / 86400 + 2440587.5 - 2451545;
   const g = 357.528 + .9856003 * n, L = 280.46 + .9856474 * n + 1.915 * s(g) + .02 * s(2 * g);
   const tilt = 23.439, declination = Math.asin(s(tilt) * s(L));
   const ascension = Math.atan2(c(tilt) * s(L), c(L)) * 180 / Math.PI;
   const hourAngle = (18.697374558 + 24.06570982441908 * n) * 15 + place.lon - ascension;
-  return Math.asin(s(place.lat) * Math.sin(declination) + c(place.lat) * Math.cos(declination) * c(hourAngle)) * 180 / Math.PI;
+  return {
+    altitude: Math.asin(s(place.lat) * Math.sin(declination) + c(place.lat) * Math.cos(declination) * c(hourAngle)) * 180 / Math.PI,
+    hourAngle: ((hourAngle + 180) % 360 + 360) % 360 - 180,  // degrees past its highest point
+  };
+}
+const sunAltitude = seconds => sunPosition(seconds).altitude;
+// When the sun is highest, in seconds after midnight. Clock noon is only a first guess.
+function sunApex(midnight) {
+  let t = 43200;
+  for (let i = 0; i < 3; i++) t -= sunPosition(midnight + t).hourAngle * 240;
+  return t;
 }
 function secondsToday(now) {
   const parts = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23', timeZone: place.tz }).formatToParts(now * 1000);
@@ -72,6 +82,10 @@ function drawSun(now) {
   $('duskOuter').setAttribute('d', sector(crossings(midnight, -12), 172));
   $('duskInner').setAttribute('d', sector(crossings(midnight, -6), 172));
   $('daylight').setAttribute('d', sector(day, 172));
+  const apex = sunApex(midnight), height = Math.round(sunAltitude(midnight + apex));
+  $('dayMark').setAttribute('transform', `translate(${pt(dayAngle(apex), 128)})`);
+  $('heightText').textContent = `Highest at ${clockTime(midnight + apex)}, ${
+    height ? `${Math.abs(height)}° ${height > 0 ? 'above' : 'below'}` : 'level with'} the horizon`;
   const steady = day.up == null && day.down == null;
   $('dayMark').style.display = steady && !day.startsAbove ? 'none' : '';
   $('nightMark').style.display = steady && day.startsAbove ? 'none' : '';
@@ -91,6 +105,14 @@ const WINDS = ['Northerly', 'North-easterly', 'Easterly', 'South-easterly', 'Sou
 function windWords({ speed, from, gust }) {
   const force = Math.min(12, Math.round(beaufort(speed)));
   return force ? `${WINDS[Math.round(from / 45) % 8]}, force ${force}, gusts ${Math.round(gust)} km/h` : 'Calm';
+}
+
+/* ---------- Temperature ---------- */
+function tempWords({ now, earlier }) {
+  const t = Math.round(now), words = `${t < 0 ? '−' + -t : Math.abs(t)}°C`;
+  if (earlier == null) return words;
+  const change = t - Math.round(earlier);
+  return change ? `${words}, ${Math.abs(change)}° ${change > 0 ? 'warmer' : 'colder'} than yesterday` : `${words}, same as yesterday`;
 }
 
 /* ---------- Tide ---------- */
@@ -176,6 +198,15 @@ function draw() {
     park('pressureHand'); park('earlierHand');
     $('pressureText').textContent = failed || data ? 'Couldn’t load the pressure. Trying again shortly.' : 'Loading pressure…';
   }
+  if (data?.temp) {
+    point('tempHand', tempAngle(data.temp.now));
+    if (data.temp.earlier != null) point('tempEarlierHand', tempAngle(data.temp.earlier)); else park('tempEarlierHand');
+    $('tempText').textContent = now - data.pressureTime > 3 * 3600 ? 'Temperature also from the last update' : tempWords(data.temp);
+  } else {
+    park('tempHand'); park('tempEarlierHand');
+    $('tempText').textContent = failed ? 'Couldn’t load the temperature. Trying again shortly.' : 'Loading temperature…';
+  }
+
   if (data?.wind) {
     point('windHand', data.wind.from);
     point('forceHand', forceAngle(beaufort(data.wind.speed)));
@@ -199,7 +230,7 @@ async function refresh() {
   const here = place, where = `latitude=${here.lat}&longitude=${here.lon}&timeformat=unixtime`;
   const [sea, air] = await Promise.allSettled([
     getJSON(`https://marine-api.open-meteo.com/v1/marine?${where}&hourly=sea_level_height_msl&past_days=1&forecast_days=7`),
-    getJSON(`https://api.open-meteo.com/v1/forecast?${where}&current=pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=pressure_msl&past_days=2&forecast_days=1`),
+    getJSON(`https://api.open-meteo.com/v1/forecast?${where}&current=pressure_msl,temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=pressure_msl,temperature_2m&past_days=2&forecast_days=1`),
   ]);
   if (here !== place) return;                    // the place changed while this was loading
   const next = { ...data, lat: here.lat, lon: here.lon };
@@ -211,6 +242,7 @@ async function refresh() {
     next.wind = { speed: current.wind_speed_10m, from: current.wind_direction_10m, gust: current.wind_gusts_10m };
     const i = hourly.time.findIndex(t => t >= current.time - 86400);
     next.earlier = i < 0 ? null : hourly.pressure_msl[i];
+    next.temp = { now: current.temperature_2m, earlier: i < 0 ? null : hourly.temperature_2m[i] };
   }
   failed = sea.status === 'rejected' || air.status === 'rejected';
   if (sea.status === 'fulfilled' && air.status === 'fulfilled' || data) { data = next; save('data', data); }
@@ -219,40 +251,102 @@ async function refresh() {
   retry = setTimeout(refresh, failed ? 60000 : 15 * 60000);
 }
 
-/* ---------- Settings ---------- */
+/* ---------- City dropdown ---------- */
+let options = [], active = -1, typing, searchId = 0, optionsFor = null;
+const label = p => [p.name, p.detail].filter(Boolean).join(', ');
+const same = (a, b) => a.lat === b.lat && a.lon === b.lon;
+
 function setPlace(p) {
+  save('recent', [p, ...recentPlaces().filter(r => !same(r, p))].slice(0, 5));
   place = p; data = null; failed = false;
   save('place', p);
-  $('results').replaceChildren();
-  $('query').value = '';
   draw();
   refresh();
 }
-$('search').addEventListener('submit', async event => {
-  event.preventDefault();
-  const q = $('query').value.trim();
-  if (!q) return;
-  const list = $('results');
-  const say = text => { const li = document.createElement('li'); li.textContent = text; list.replaceChildren(li); };
-  say('Searching…');
+const recentPlaces = () => [place, ...(load('recent') || []).filter(r => !same(r, place))].slice(0, 5);
+
+function highlight(i) {
+  active = i;
+  [...$('results').children].forEach((li, n) => li.setAttribute('aria-selected', n === i));
+  if (i < 0) $('query').removeAttribute('aria-activedescendant');
+  else $('query').setAttribute('aria-activedescendant', `option${i}`);
+}
+function showOptions(found, q, note = '') {
+  options = found;
+  optionsFor = q;
+  $('results').replaceChildren(...found.map((p, i) => {
+    const li = document.createElement('li');
+    li.id = `option${i}`;
+    li.setAttribute('role', 'option');
+    li.classList.toggle('current', same(p, place));
+    li.textContent = label(p);
+    li.onpointermove = () => { if (active !== i) highlight(i); };
+    li.onpointerdown = event => event.preventDefault();      // keep the cursor in the box
+    li.onclick = () => choose(i);
+    return li;
+  }));
+  $('results').hidden = !found.length;
+  $('query').setAttribute('aria-expanded', found.length > 0);
+  $('searchNote').textContent = note;
+  highlight(found.length ? 0 : -1);
+}
+async function suggest() {
+  clearTimeout(typing);
+  const q = $('query').value.trim(), id = ++searchId;        // a newer search makes older answers stale
+  if (!q) return showOptions(recentPlaces(), q);
+  if (q.length < 2) return showOptions([], q);
   try {
-    const found = (await getJSON(`https://geocoding-api.open-meteo.com/v1/search?count=5&name=${encodeURIComponent(q)}`)).results;
-    if (!found) return say(`Nothing found for “${q}”. Check the spelling or try a bigger town nearby.`);
-    list.replaceChildren(...found.map(f => {
-      const li = document.createElement('li'), b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = [f.name, f.admin1, f.country].filter(Boolean).join(', ');
-      b.onclick = () => setPlace({ name: f.name, lat: f.latitude, lon: f.longitude, tz: f.timezone });
-      li.append(b);
-      return li;
+    const { results = [] } = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?count=10&name=${encodeURIComponent(q)}`);
+    if (id !== searchId) return;
+    const found = results.map(f => ({
+      name: f.name, detail: [f.admin1, f.country].filter(Boolean).join(', '),
+      lat: f.latitude, lon: f.longitude, tz: f.timezone || 'UTC',
     }));
-  } catch { say('Search didn’t work. Check your connection and try again.'); }
+    const unique = found.filter((p, i) => found.findIndex(other => label(other) === label(p)) === i).slice(0, 6);
+    showOptions(unique, q, unique.length ? '' : `Nothing found for “${q}”. Check the spelling or try a bigger town nearby.`);
+  } catch {
+    if (id === searchId) showOptions([], q, 'Search didn’t work. Check your connection and try again.');
+  }
+}
+function openCity() {
+  $('cityPanel').hidden = false;
+  $('cityButton').setAttribute('aria-expanded', true);
+  $('query').value = '';
+  suggest();
+  $('query').focus();
+}
+function closeCity(returnFocus = true) {
+  if ($('cityPanel').hidden) return;
+  clearTimeout(typing);
+  searchId++;
+  if (returnFocus) $('cityButton').focus();
+  $('cityPanel').hidden = true;
+  $('cityButton').setAttribute('aria-expanded', false);
+}
+function choose(i) {
+  const p = options[i];
+  closeCity();
+  if (!same(p, place)) setPlace(p);
+}
+$('cityButton').onclick = () => $('cityPanel').hidden ? openCity() : closeCity();
+$('query').addEventListener('input', () => { clearTimeout(typing); typing = setTimeout(suggest, 200); });
+$('query').addEventListener('keydown', event => {
+  if (!options.length || !['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+  event.preventDefault();
+  highlight((active + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length);
 });
-$('openSettings').onclick = () => $('settings').showModal();
-$('closeSettings').onclick = () => $('settings').close();
-$('showReadings').checked = load('readings') ?? true;
-$('showReadings').onchange = event => { save('readings', event.target.checked); $('readings').hidden = !event.target.checked; };
-$('readings').hidden = !$('showReadings').checked;
+$('search').addEventListener('submit', event => {
+  event.preventDefault();
+  if (options.length && optionsFor === $('query').value.trim()) choose(active);
+  else suggest();
+});
+$('city').addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('cityPanel').hidden) { event.preventDefault(); closeCity(); }
+});
+$('city').addEventListener('focusout', event => {
+  if (event.relatedTarget && !$('city').contains(event.relatedTarget)) closeCity(false);
+});
+document.addEventListener('pointerdown', event => { if (!$('city').contains(event.target)) closeCity(false); });
 
 /* ---------- Full screen, keeping the display awake ---------- */
 let wake;
@@ -273,7 +367,7 @@ let idle;
 function stir() {
   document.body.classList.remove('idle');
   clearTimeout(idle);
-  idle = setTimeout(() => document.body.classList.add('idle'), 4000);
+  idle = setTimeout(() => $('cityPanel').hidden ? document.body.classList.add('idle') : stir(), 4000);
 }
 ['pointermove', 'pointerdown', 'keydown'].forEach(type => addEventListener(type, stir));
 stir();
