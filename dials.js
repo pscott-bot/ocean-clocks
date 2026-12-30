@@ -24,12 +24,6 @@ const waves = (a, r, rows) => {
   return `<g transform="translate(${x} ${y})" fill="none" stroke="#cfd8d2" stroke-width="1.1" opacity=".75">${
     range(0, rows - 1).map(i => `<path d="M-10 ${i * 4.5 - rows * 2} q2.5 -3 5 0 t5 0 t5 0 t5 0"/>`).join('')}</g>`;
 };
-const logo = (y, colour, mark = true) => `
-  <g transform="translate(0 ${y})" fill="${colour}">
-    ${mark ? `<g fill="none" stroke="${colour}" stroke-width="1.5" stroke-linecap="round">
-      <path d="M-20 -13 C-10 -11 -9 -25 3 -25"/><circle cx="4" cy="-18" r="7.5"/><path d="M4 -18 l3 -3"/></g>` : ''}
-    <text text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing=".8"><tspan x="0" y="3">OCEAN</tspan><tspan x="0" y="14">CLOCK</tspan></text>
-  </g>`;
 
 // Moon icon for an elongation of 0 (new) to 360 degrees.
 function moonIcon(elong, R) {
@@ -89,7 +83,6 @@ const moonDial = `
     ${curvedText('WANING MOON', 50, 130, 95, 'font-size="9" font-weight="600" letter-spacing=".5"')}
     ${curvedText('WAXING MOON', 230, 310, 95, 'font-size="9" font-weight="600" letter-spacing=".5"')}
   </g>
-  ${logo(108, '#dfe5df', false)}
   <g filter="url(#handShadow)"><g class="hand" id="moonHand">
     <rect x="-17" y="-34" width="34" height="62" rx="17" fill="#1b322e"/>
     <rect x="-6" y="-174" width="12" height="146" rx="6" fill="#f4f3ee"/>
@@ -127,7 +120,6 @@ const tideDial = `
     ${arrowHead(343, 138, 5)}${arrowHead(163, 138, 5)}
   </g>
   <g fill="none" stroke="#e8e4df" stroke-width="1.3"><path d="${arc(330, 342, 138)}"/><path d="${arc(150, 162, 138)}"/></g>
-  ${logo(84, '#d5d6da')}
   <g filter="url(#handShadow)"><g class="hand unknown" id="tideHand">
     <rect x="-6" y="-184" width="12" height="190" rx="6" fill="#f0e3cf"/>
   </g>
@@ -157,7 +149,6 @@ const pressureDial = `
         `<path d="M${pt(a, 16)} L${pt(a, a % 30 ? 19 : 22)}"/>`).join('')}</g>
     </g>
   </g>
-  ${logo(180, INK)}
   <g filter="url(#handShadow)">
     <g class="hand unknown" id="earlierHand"><path d="M-1.4 14 L-.7 -138 H.7 L1.4 14Z" fill="#2c2523"/></g>
     <g class="hand unknown" id="pressureHand"><g transform="rotate(90)">
