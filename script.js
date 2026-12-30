@@ -6,8 +6,11 @@ const load = key => { try { return JSON.parse(localStorage.getItem('oceanClocks.
 const save = (key, value) => { try { localStorage.setItem('oceanClocks.' + key, JSON.stringify(value)); } catch {} };
 
 let place = load('place') || DUBLIN;
-let data = load('data');
-if (data?.lat !== place.lat || data?.lon !== place.lon) data = null;
+let data = null;
+function useCached() {                           // the last readings, if they were for this city
+  const last = load('data');
+  data = last?.lat === place.lat && last?.lon === place.lon ? last : null;
+}
 let failed = false;
 
 /* ---------- Moon (main terms of Meeus, good to a fraction of a degree) ---------- */
@@ -228,6 +231,36 @@ function drawWater(tide) {
   $('tideMax').textContent = `${metres(tide.max)} m`;
   $('tideMin').textContent = `${metres(tide.min)} m`;
 }
+// Inland cities, and coastal ones the model misses, borrow the nearest coastal town's tide.
+function kmBetween(a, b) {
+  const s = d => Math.sin(d * Math.PI / 360) ** 2, c = d => Math.cos(d * Math.PI / 180);
+  return 12742 * Math.asin(Math.sqrt(s(b.lat - a.lat) + c(a.lat) * c(b.lat) * s(b.lon - a.lon)));
+}
+const nearestCoast = here => COAST.map(([name, lat, lon]) => ({ name, lat, lon, km: kmBetween(here, { lat, lon }) }))
+  .reduce((best, town) => town.km < best.km ? town : best);
+async function loadSea(here) {
+  const levels = async p => (await getJSON(`https://marine-api.open-meteo.com/v1/marine?latitude=${p.lat}&longitude=${p.lon}`
+    + '&timeformat=unixtime&hourly=sea_level_height_msl&past_days=1&forecast_days=7')).hourly;
+  if (!data?.coast) {
+    const hourly = await levels(here);
+    if (hourly.sea_level_height_msl.some(l => l != null)) return { hourly, coast: null };
+  }
+  const coast = data?.coast || nearestCoast(here);
+  return { hourly: await levels(coast), coast };
+}
+function drawCoast(coast) {
+  $('wall').classList.toggle('has-coast', !!coast);
+  $('coastText').textContent = '';
+  if (!coast) return;
+  const km = coast.km < 100 ? Math.round(coast.km) : Math.round(coast.km / 10) * 10;
+  $('coastText').textContent = `Tide at ${coast.name}, the nearest coast, about ${km}\u00a0km away`;
+  const name = $('tidePlaceName');
+  if (name.textContent === coast.name) return;
+  name.textContent = coast.name;
+  name.setAttribute('font-size', 21);
+  const width = name.getComputedTextLength();
+  if (width > 185) name.setAttribute('font-size', (21 * 185 / width).toFixed(1));   // keep long names inside the ring
+}
 function tideAngle(turn, now) {
   const back = Math.min(180, (turn.t - now) / 3600 * HOUR);
   return (turn.high ? 360 : 180) - back;
@@ -262,14 +295,17 @@ function draw() {
   $('nightMoon').innerHTML = moonIcon(e, 14);     // the small moon on the sun dial
   $('moonText').textContent = `${moonName(e)}, ${Math.round((1 - Math.cos(e * Math.PI / 180)) * 50)}% lit`;
 
-  if (data || failed) drawWater(tideLevel(data?.sea, now));
+  if (data || failed) {
+    drawWater(tideLevel(data?.sea, now));
+    drawCoast(data?.coast);
+  }
   const turn = nextTurn(data?.turns, now);
   if (turn) {
     point('tideHand', tideAngle(turn, now));
     $('tideText').textContent = `${turn.high ? 'High' : 'Low'} tide at ${turn.estimated ? 'about ' : ''}${clockTime(turn.t)}, in ${duration(turn.t - now)}`;
   } else {
     park('tideHand');
-    $('tideText').textContent = data ? `No tide data for ${place.name}`
+    $('tideText').textContent = data?.turns ? `No tide data for ${place.name}`   // an answer, but an empty one
       : failed ? 'Couldn’t load the tide. Trying again shortly.' : 'Loading tide…';
   }
 
@@ -329,7 +365,7 @@ async function refresh() {
   loadTypical(here);
   const where = `latitude=${here.lat}&longitude=${here.lon}&timeformat=unixtime`;
   const [sea, air] = await Promise.allSettled([
-    getJSON(`https://marine-api.open-meteo.com/v1/marine?${where}&hourly=sea_level_height_msl&past_days=1&forecast_days=7`),
+    loadSea(here),
     getJSON(`https://api.open-meteo.com/v1/forecast?${where}&current=pressure_msl,temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m&hourly=pressure_msl,temperature_2m&past_days=2&forecast_days=1`),
   ]);
   if (here !== place) return;                    // the place changed while this was loading
@@ -338,6 +374,7 @@ async function refresh() {
     const { time, sea_level_height_msl: levels } = sea.value.hourly;
     next.turns = findTurns(time, levels);
     next.sea = { start: time[0], levels };
+    next.coast = sea.value.coast;
   }
   if (air.status === 'fulfilled') {
     const { current, hourly } = air.value;
@@ -357,15 +394,33 @@ async function refresh() {
 
 /* ---------- City dropdown ---------- */
 let options = [], active = -1, typing, searchId = 0, optionsFor = null;
-const label = p => [p.name, p.detail].filter(Boolean).join(', ');
+const label = p => p.country ? `${p.country} (opens ${p.name})` : [p.name, p.detail].filter(Boolean).join(', ');
 const same = (a, b) => a.lat === b.lat && a.lon === b.lon;
 
-function setPlace(p) {
+function setPlace(p, addToHistory = true) {
   save('recent', [p, ...recentPlaces().filter(r => !same(r, p))].slice(0, 5));
   place = p; data = null; failed = false;
   save('place', p);
+  showInAddress(addToHistory);
   draw();
   refresh();
+}
+const toPlace = f => ({
+  id: f.id, name: f.name, detail: [f.admin1, f.country].filter(Boolean).join(', '),
+  lat: f.latitude, lon: f.longitude, tz: f.timezone || 'UTC',
+});
+const getCity = id => getJSON(`https://geocoding-api.open-meteo.com/v1/get?id=${id}`);
+const capitalOf = f => f.feature_code?.startsWith('PCL') && CAPITALS[f.country_code];
+async function lookUp(id) {
+  const f = await getCity(id), capital = capitalOf(f);
+  return toPlace(capital ? await getCity(capital[1]) : f);
+}
+// Countries are offered by name but stand for their capital.
+const capitalOption = (country, [name, id]) => ({ country, name, id });
+function nicknames(q) {                            // countries the search doesn't know by these names
+  const typed = q.toLowerCase();
+  return NICKNAMES.filter(([name]) => name.length < 4 ? name.toLowerCase() === typed : typed.length > 2 && name.toLowerCase().startsWith(typed))
+    .map(([name, capital]) => capitalOption(name, capital));
 }
 const recentPlaces = () => [place, ...(load('recent') || []).filter(r => !same(r, place))].slice(0, 5);
 
@@ -402,10 +457,11 @@ async function suggest() {
   try {
     const { results = [] } = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?count=10&name=${encodeURIComponent(q)}`);
     if (id !== searchId) return;
-    const found = results.map(f => ({
-      name: f.name, detail: [f.admin1, f.country].filter(Boolean).join(', '),
-      lat: f.latitude, lon: f.longitude, tz: f.timezone || 'UTC',
-    }));
+    const found = [...nicknames(q), ...results.flatMap(f => {
+      const capital = capitalOf(f);
+      if (!capital) return toPlace(f);
+      return results.some(other => other.id === capital[1]) ? [] : capitalOption(f.name, capital);   // Singapore is already there
+    })];
     const unique = found.filter((p, i) => found.findIndex(other => label(other) === label(p)) === i).slice(0, 6);
     showOptions(unique, q, unique.length ? '' : `Nothing found for “${q}”. Check the spelling or try a bigger town nearby.`);
   } catch {
@@ -427,8 +483,17 @@ function closeCity(returnFocus = true) {
   $('cityPanel').hidden = true;
   $('cityButton').setAttribute('aria-expanded', false);
 }
-function choose(i) {
-  const p = options[i];
+async function choose(i) {
+  let p = options[i];
+  if (p.country) {
+    const id = ++searchId;
+    $('searchNote').textContent = `Opening ${p.name}…`;
+    try { p = await lookUp(p.id); } catch {
+      if (id === searchId) $('searchNote').textContent = `Couldn’t open ${p.name}. Check your connection and try again.`;
+      return;
+    }
+    if (id !== searchId) return;                   // they typed something else or closed the list
+  }
   closeCity();
   if (!same(p, place)) setPlace(p);
 }
@@ -451,6 +516,42 @@ $('city').addEventListener('focusout', event => {
   if (event.relatedTarget && !$('city').contains(event.relatedTarget)) closeCity(false);
 });
 document.addEventListener('pointerdown', event => { if (!$('city').contains(event.target)) closeCity(false); });
+
+/* ---------- City in the address, as ?city=galway-2964180 ---------- */
+// The number is the city's id at Open-Meteo; the name is only there for people to read.
+function cityCode(p) {
+  const name = p.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return same(p, DUBLIN) ? name : p.id ? [name, p.id].filter(Boolean).join('-') : null;
+}
+async function showInAddress(addToHistory) {
+  const here = place;
+  document.title = `${here.name}: sun, moon, tide and weather clocks`;
+  const write = method => {
+    const code = cityCode(here);
+    try { history[method]({ place: here }, '', location.pathname + (code ? `?city=${code}` : '')); } catch {}  // refused when opened as a file
+  };
+  write(addToHistory ? 'pushState' : 'replaceState');
+  if (cityCode(here)) return;
+  try {                                            // cities saved before links existed have no id yet
+    const { results = [] } = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?count=20&name=${encodeURIComponent(here.name)}`);
+    here.id = results.find(f => same(toPlace(f), here))?.id;
+    if (!here.id || here !== place) return;
+    save('place', here);
+    write('replaceState');
+  } catch {}
+}
+async function placeFromAddress() {
+  const code = new URLSearchParams(location.search).get('city');
+  if (!code) return null;
+  if (code === cityCode(DUBLIN)) return DUBLIN;
+  const id = +code.match(/\d+$/)?.[0];
+  if (!id) throw new Error('No city in that link');
+  return recentPlaces().find(p => p.id === id) || lookUp(id);
+}
+addEventListener('popstate', event => {
+  closeCity(false);
+  if (event.state?.place && !same(event.state.place, place)) setPlace(event.state.place, false);
+});
 
 /* ---------- Cards ---------- */
 function placeCard() {
@@ -495,15 +596,15 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') clos
 addEventListener('resize', placeCard);
 tallScreen.addEventListener('change', placeCard);          // after hang() has moved the clocks
 
+function showHint(text) {
+  $('hint').textContent = text;
+  $('hint').hidden = false;
+  setTimeout(() => $('hint').classList.add('gone'), 15000);  // don't linger on a wall display
+}
 // Until someone has opened a card, each visit starts with a short hint that they can.
 function learnt() {
   save('hintDone', true);
   $('hint').classList.add('gone');
-}
-if (!load('hintDone')) {
-  $('hint').textContent = `${matchMedia('(hover: none)').matches ? 'Tap' : 'Click'} a clock for its readings`;
-  $('hint').hidden = false;
-  setTimeout(() => $('hint').classList.add('gone'), 15000);  // don't linger on a wall display
 }
 
 /* ---------- Full screen, keeping the display awake ---------- */
@@ -530,6 +631,20 @@ function stir() {
 ['pointermove', 'pointerdown', 'keydown'].forEach(type => addEventListener(type, stir));
 stir();
 
-draw();
-refresh();
-setInterval(draw, 30000);
+async function start() {
+  const tap = matchMedia('(hover: none)').matches ? 'Tap' : 'Click';
+  let hint = load('hintDone') ? '' : `${tap} a clock for its readings`;
+  $('placeName').textContent = 'Loading…';
+  try {
+    place = await placeFromAddress() || place;     // a link's city shows without replacing the saved one
+  } catch {
+    hint = `Couldn’t open the city in that link, so this is ${place.name}`;
+  }
+  if (hint) showHint(hint);
+  useCached();
+  showInAddress(false);
+  draw();
+  refresh();
+  setInterval(draw, 30000);
+}
+start();

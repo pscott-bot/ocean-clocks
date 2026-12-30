@@ -130,6 +130,10 @@ const tideWater = `
 const tideDial = `
   ${tideWater}
   ${kayak}
+  <g id="tidePlace" text-anchor="middle" fill="#fff" stroke="#1d3a59" stroke-opacity=".6" stroke-width="4" stroke-linejoin="round" paint-order="stroke">
+    <text y="48" font-size="11" font-weight="500" letter-spacing="1.4">NEAREST COAST</text>
+    <text id="tidePlaceName" y="72" font-weight="600"></text>
+  </g>
   <g fill="#e8e4df">
     ${curvedText('<tspan font-weight="700">HIGH</tspan> TIDE', -40, 40, 256, 'font-size="25" letter-spacing="2.4"')}
     ${curvedText('<tspan font-weight="700">LOW</tspan> TIDE', 220, 140, 268, 'font-size="25" letter-spacing="2.4"')}

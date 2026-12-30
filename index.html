@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sun, moon, tide and weather clocks</title>
 <meta name="theme-color" content="#cfd0d0">
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <main class="stage">
@@ -20,6 +20,7 @@
   <h2 id="tideTitle">Tide</h2>
   <p id="tideText">Loading tide…</p>
   <p id="levelText"></p>
+  <p id="coastText"></p>
 </section>
 <section class="card" id="sunCard" role="dialog" aria-labelledby="sunTitle" tabindex="-1" hidden>
   <h2 id="sunTitle">Sun</h2>
@@ -49,13 +50,14 @@
       <ul id="results" role="listbox" aria-label="Cities" hidden></ul>
       <p id="searchNote" role="status"></p>
     </form>
-    <p class="note">Tides come from a sea-level model and can be out by a while. Don’t use them for navigation or safety. Heights are measured from average sea level, so they read lower than in tide tables. Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.</p>
+    <p class="note">Inland cities show the nearest coastal town’s tide. Tides come from a sea-level model and can be out by a while. Don’t use them for navigation or safety. Heights are measured from average sea level, so they read lower than in tide tables. Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> and <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>.</p>
   </div>
 </div>
 <p id="hint" hidden></p>
 <button type="button" id="fullscreen">Full screen</button>
 
-<script src="dials.js?v=5"></script>
-<script src="script.js?v=5"></script>
+<script src="places.js?v=6"></script>
+<script src="dials.js?v=6"></script>
+<script src="script.js?v=6"></script>
 </body>
 </html>

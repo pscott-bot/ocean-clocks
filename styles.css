@@ -24,7 +24,8 @@ body {
 .hand { transition: transform 1.6s cubic-bezier(.3, 1.25, .5, 1); }
 .hand.unknown { opacity: 0; }
 #water { opacity: 0; transition: transform 1.6s ease-in-out, opacity .8s; }
-#tideRange { opacity: 0; transition: opacity .8s; }
+#tideRange, #tidePlace { opacity: 0; transition: opacity .8s; }
+.has-coast #tidePlace { opacity: 1; }
 .has-level #water, .has-level #tideRange { opacity: 1; }
 #dayMark, #nightMark { transition: opacity .8s; }
 #typical { opacity: 0; transition: transform 1.6s ease-in-out, stroke-dasharray 1.6s ease-in-out, opacity .8s; }
@@ -107,6 +108,6 @@ button:hover { background: #fff; }
   .stage { width: min(100vw, max(320px, calc((100dvh - 104px) * 1453 / 2143))); padding: 72px 0 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hand, #water, #tideRange, #dayMark, #nightMark, #typical, #fullscreen, .halo { transition: none; }
+  .hand, #water, #tideRange, #tidePlace, #dayMark, #nightMark, #typical, #fullscreen, .halo { transition: none; }
   .card, #hint { animation: none; transition: none; }
 }
