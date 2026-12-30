@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Moon, tide and pressure</title>
+<meta name="theme-color" content="#cfd0d0">
+<link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+<main class="stage">
+  <svg id="wall" viewBox="255 167 1453 1286" role="img" aria-labelledby="moonText tideText pressureText"></svg>
+  <div class="readings" id="readings">
+    <p id="moonText"></p>
+    <p id="tideText">Loading tide…</p>
+    <p id="pressureText">Loading pressure…</p>
+  </div>
+</main>
+
+<nav class="controls" id="controls">
+  <button type="button" id="openSettings">Settings</button>
+  <button type="button" id="fullscreen">Full screen</button>
+</nav>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <h1 id="settingsTitle">Settings</h1>
+  <p>Tide and pressure are for <strong id="placeName"></strong>.</p>
+  <form id="search">
+    <label for="query">Change place</label>
+    <div class="row">
+      <input id="query" type="search" autocomplete="off" placeholder="A town on the coast">
+      <button type="submit">Search</button>
+    </div>
+  </form>
+  <ul id="results" aria-live="polite"></ul>
+  <label class="check"><input type="checkbox" id="showReadings"> Show readings in words</label>
+  <p class="note">Tide times come from a sea-level model and can be out by a while. Don’t use them for navigation or safety. Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>.</p>
+  <button type="button" id="closeSettings">Done</button>
+</dialog>
+
+<script src="dials.js?v=1"></script>
+<script src="script.js?v=1"></script>
+</body>
+</html>

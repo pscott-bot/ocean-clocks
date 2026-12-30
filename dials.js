@@ -1,0 +1,173 @@
+// Draws the three dials. Every angle is in degrees clockwise from 12 o'clock.
+const rad = d => d * Math.PI / 180;
+const pt = (a, r) => [r * Math.sin(rad(a)), -r * Math.cos(rad(a))].map(n => +n.toFixed(2));
+const range = (from, to, step = 1) =>
+  Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => from + i * step);
+
+// Arc from angle a to b. Clockwise unless b < a.
+const arc = (a, b, r) =>
+  `M${pt(a, r)} A${r} ${r} 0 ${Math.abs(b - a) > 180 ? 1 : 0} ${b > a ? 1 : 0} ${pt(b, r)}`;
+
+let pathId = 0;
+function curvedText(html, a, b, r, attrs) {
+  const id = `curve${pathId++}`;
+  return `<path id="${id}" d="${arc(a, b, r)}" fill="none"/>
+    <text text-anchor="middle" ${attrs}><textPath href="#${id}" startOffset="50%">${html}</textPath></text>`;
+}
+function arrowHead(a, r, size, dir = 1) {
+  const [x, y] = pt(a, r);
+  return `<path transform="translate(${x} ${y}) rotate(${dir > 0 ? a : a + 180})"
+    d="M${size} 0 L${-size * .7} ${-size * .7} V${size * .7}Z" stroke="none"/>`;
+}
+const waves = (a, r, rows) => {
+  const [x, y] = pt(a, r);
+  return `<g transform="translate(${x} ${y})" fill="none" stroke="#cfd8d2" stroke-width="1.1" opacity=".75">${
+    range(0, rows - 1).map(i => `<path d="M-10 ${i * 4.5 - rows * 2} q2.5 -3 5 0 t5 0 t5 0 t5 0"/>`).join('')}</g>`;
+};
+const logo = (y, colour, mark = true) => `
+  <g transform="translate(0 ${y})" fill="${colour}">
+    ${mark ? `<g fill="none" stroke="${colour}" stroke-width="1.5" stroke-linecap="round">
+      <path d="M-20 -13 C-10 -11 -9 -25 3 -25"/><circle cx="4" cy="-18" r="7.5"/><path d="M4 -18 l3 -3"/></g>` : ''}
+    <text text-anchor="middle" font-size="9.5" font-weight="600" letter-spacing=".8"><tspan x="0" y="3">OCEAN</tspan><tspan x="0" y="14">CLOCK</tspan></text>
+  </g>`;
+
+// Moon icon for an elongation of 0 (new) to 360 degrees.
+function moonIcon(elong, R) {
+  if (elong % 360 === 0) return `<circle r="${R}" fill="none" stroke="#f2f3ee" stroke-width="1.8"/>`;
+  const waning = elong > 180, e = waning ? 360 - elong : elong;
+  const rx = Math.abs(Math.cos(rad(e))) * R;
+  return `<path ${waning ? 'transform="scale(-1 1)"' : ''} fill="#f2f3ee"
+    d="M0 ${-R} A${R} ${R} 0 0 1 0 ${R} A${rx.toFixed(2)} ${R} 0 0 ${e < 90 ? 0 : 1} 0 ${-R}Z"/>`;
+}
+
+// Wooden case, dial face, then glass over everything passed as `inner`.
+function clock({ x, y, R, r, face, inner, base = '' }) {
+  const grain = range(0, 8).map(i => {
+    const g = r + 9 + (R - r - 10) * i / 8;
+    return `<circle r="${g}" fill="none" stroke="${i % 3 ? '#8f5d2c' : '#f6d3a0'}" stroke-width="${i % 2 ? .8 : 1.4}" opacity="${i % 3 ? .22 : .35}"/>`;
+  }).join('');
+  return `<g transform="translate(${x} ${y})">
+    <circle r="${R}" cx="16" cy="22" fill="#4b4038" opacity=".42" filter="url(#soft)"/>
+    <circle r="${R}" fill="url(#oak)"/>${grain}
+    ${base}
+    <circle r="${R - .8}" fill="none" stroke="#7d5128" stroke-opacity=".45" stroke-width="1.6"/>
+    <circle r="${r + 8}" fill="url(#wallInside)"/>
+    <circle r="${r}" fill="url(#${face})"/>
+    ${inner}
+    <circle r="${r}" fill="url(#edge)"/>
+    <circle r="${r}" fill="url(#glass)"/>
+  </g>`;
+}
+
+const defs = `<defs>
+  <filter id="soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="17"/></filter>
+  <filter id="handShadow" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="4" dy="6" stdDeviation="3" flood-color="#000" flood-opacity=".35"/></filter>
+  <linearGradient id="oak" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e2b172"/><stop offset=".35" stop-color="#d09a5b"/><stop offset=".7" stop-color="#c58d50"/><stop offset="1" stop-color="#dcae72"/></linearGradient>
+  <linearGradient id="wallInside" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#8f8a82"/><stop offset=".5" stop-color="#c9c2b6"/><stop offset="1" stop-color="#f1e9dc"/></linearGradient>
+  <radialGradient id="green" cx=".4" cy=".3" r=".85"><stop stop-color="#24403b"/><stop offset="1" stop-color="#172b28"/></radialGradient>
+  <radialGradient id="navy" cx=".55" cy=".2" r=".95"><stop stop-color="#3d557e"/><stop offset=".5" stop-color="#2a3e62"/><stop offset="1" stop-color="#1c2943"/></radialGradient>
+  <radialGradient id="white" cx=".5" cy=".4" r=".75"><stop stop-color="#faf6f4"/><stop offset="1" stop-color="#eee5e0"/></radialGradient>
+  <radialGradient id="edge"><stop offset=".9" stop-opacity="0"/><stop offset="1" stop-opacity=".2"/></radialGradient>
+  <linearGradient id="glass" x1=".1" y1="0" x2=".8" y2="1"><stop stop-color="#fff" stop-opacity=".13"/><stop offset=".38" stop-color="#fff" stop-opacity=".05"/><stop offset=".385" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="bolt" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#8d6530"/><stop offset=".4" stop-color="#d3a45c"/><stop offset="1" stop-color="#b98743"/></linearGradient>
+</defs>`;
+
+/* Moon: full at the top, waning down the right, new at the bottom, waxing up the left.
+   Icons are nudged 12 degrees towards the quarters so crescents and gibbous moons read clearly. */
+const moonDial = `
+  <g fill="#f2f3ee" text-anchor="middle" font-size="21" letter-spacing=".6">
+    <text y="-188" font-weight="700">FULL</text><text y="-163" font-weight="400">MOON</text>
+  </g>
+  ${range(0, 330, 30).filter(e => e !== 180).map(e =>
+    `<g transform="translate(${pt(180 + e, 196)})">${moonIcon(e + 12 * Math.sign(Math.sin(rad(2 * e)).toFixed(6)), 15)}</g>`).join('')}
+  ${waves(19, 158, 3)}${waves(82, 166, 1)}${waves(199, 158, 3)}${waves(262, 166, 1)}
+  <g fill="none" stroke="#dfe5df" stroke-width="1.3">
+    <path d="${arc(35, 63, 98)}"/><path d="${arc(117, 148, 98)}"/>
+    <path d="${arc(213, 243, 98)}"/><path d="${arc(297, 328, 98)}"/>
+  </g>
+  <g fill="#dfe5df">${arrowHead(149, 98, 5)}${arrowHead(329, 98, 5)}
+    ${curvedText('WANING MOON', 50, 130, 95, 'font-size="9" font-weight="600" letter-spacing=".5"')}
+    ${curvedText('WAXING MOON', 230, 310, 95, 'font-size="9" font-weight="600" letter-spacing=".5"')}
+  </g>
+  ${logo(108, '#dfe5df', false)}
+  <g filter="url(#handShadow)"><g class="hand" id="moonHand">
+    <rect x="-17" y="-34" width="34" height="62" rx="17" fill="#1b322e"/>
+    <rect x="-6" y="-174" width="12" height="146" rx="6" fill="#f4f3ee"/>
+    <g transform="translate(0 13) rotate(-90)">${moonIcon(50, 8)}</g>
+  </g></g>`;
+
+/* Tide: each hour is 1/6.21 of a half turn, counted back from the next high or low. */
+const HOUR = 180 / 6.2103;
+const tideNumbers = range(1, 5).flatMap(h => [360 - h * HOUR, 180 - h * HOUR].map(a => {
+  const [dx, dy] = pt(a, 252), [tx, ty] = pt(a, 226);
+  return `<circle cx="${dx}" cy="${dy}" r="2.8"/><text x="${tx}" y="${ty + 7}" text-anchor="middle">${h}</text>`;
+})).join('');
+const kayak = `
+  <g fill="none" stroke="#a9b7d0" stroke-width="1" opacity=".38">
+    <path d="M22 -72 C44 -40 30 -20 58 4 S62 60 96 96"/><path d="M34 -74 C66 -48 52 -16 78 8 S88 70 124 108"/>
+    <path d="M46 -80 C90 -66 76 -26 104 -6"/><path d="M14 -66 C28 -36 42 -8 40 18"/><path d="M60 24 C76 58 80 100 112 146"/>
+  </g>
+  <g transform="translate(4 -120) rotate(-31)">
+    <path d="M0 -54 C13 -50 17 -28 16 0 C16 26 13 44 8 50 Q0 55 -8 50 C-13 44 -16 26 -16 0 C-17 -28 -13 -50 0 -54Z" fill="#eda78c"/>
+    <path d="M0 -47 C8 -44 11 -28 10 -14 Q0 -4 -10 -14 C-11 -28 -8 -44 0 -47Z" fill="#f8d9c8"/>
+    <path d="M-7 4 V43 M0 6 V46 M7 4 V43" stroke="#c97661" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M-29 -34 L29 -12" stroke="#f8d9c8" stroke-width="2" stroke-linecap="round"/>
+    <ellipse cx="-31" cy="-35" rx="8" ry="3.4" transform="rotate(21 -31 -35)" fill="#eda78c"/>
+    <ellipse cx="31" cy="-11" rx="8" ry="3.4" transform="rotate(21 31 -11)" fill="#eda78c"/>
+    <path d="M-9 -16 Q-11 -26 0 -27 Q11 -26 9 -14 Q0 -8 -9 -16Z" fill="#22324f"/><circle cy="-22" r="5.6" fill="#7a4436"/>
+  </g>`;
+const tideDial = `
+  ${kayak}
+  <g fill="#e8e4df">
+    ${curvedText('<tspan font-weight="700">HIGH</tspan> TIDE', -40, 40, 256, 'font-size="25" letter-spacing="2.4"')}
+    ${curvedText('<tspan font-weight="700">LOW</tspan> TIDE', 220, 140, 268, 'font-size="25" letter-spacing="2.4"')}
+    <g font-size="20">${tideNumbers}</g>
+    ${curvedText('HOURS UNTIL HIGH WATER', 220, 340, 134, 'font-size="12.5" font-weight="500" letter-spacing="1.5"')}
+    ${curvedText('HOURS UNTIL LOW WATER', 40, 160, 134, 'font-size="12.5" font-weight="500" letter-spacing="1.5"')}
+    ${arrowHead(343, 138, 5)}${arrowHead(163, 138, 5)}
+  </g>
+  <g fill="none" stroke="#e8e4df" stroke-width="1.3"><path d="${arc(330, 342, 138)}"/><path d="${arc(150, 162, 138)}"/></g>
+  ${logo(84, '#d5d6da')}
+  <g filter="url(#handShadow)"><g class="hand unknown" id="tideHand">
+    <rect x="-6" y="-184" width="12" height="190" rx="6" fill="#f0e3cf"/>
+  </g>
+    <circle r="14" fill="#c9ab7c"/><circle r="9.5" fill="#efdcbc"/><circle r="9.5" fill="none" stroke="#a98752" stroke-width="1"/>
+  </g>`;
+
+/* Barometer: 1012 hPa is straight up, and 10 hPa is 26.4 degrees. */
+const pressureAngle = hPa => (Math.min(1056, Math.max(964, hPa)) - 1012) * 2.64;
+const INK = '#3b3433';
+const cloud = 'M-17 11 H15 A8 8 0 0 0 17 -4 A10 10 0 0 0 3 -11 A12 12 0 0 0 -13 -4 A7.6 7.6 0 0 0 -17 11Z';
+const pressureDial = `
+  <g fill="${INK}" font-size="12.5" text-anchor="middle">
+    ${range(970, 1050, 10).map(p => `<g transform="rotate(${pressureAngle(p)})"><text y="-108">${p}</text></g>`).join('')}
+    ${range(965, 1055, 5).map(p => { const [x, y] = pt(pressureAngle(p), 133); return `<circle cx="${x}" cy="${y}" r="${p % 10 ? .8 : 1.4}"/>`; }).join('')}
+    <g transform="translate(${pt(138, 112)}) rotate(-42)"><text>hPa</text></g>
+    ${curvedText('IMPROVEMENT', 35, 98, 182, 'font-size="14.5" letter-spacing="1.3"')}
+    ${curvedText('DETERIORATION', 262, 325, 182, 'font-size="14.5" letter-spacing="1.3"')}
+    ${arrowHead(105, 187, 5)}${arrowHead(255, 187, 5, -1)}
+  </g>
+  <g fill="none" stroke="${INK}" stroke-width="1.3">
+    <path d="${arc(10, 39, 187)}"/><path d="${arc(321, 350, 187)}"/><path d="${arc(94, 104, 187)}"/><path d="${arc(256, 266, 187)}"/>
+    <g stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">
+      <path d="${cloud}" transform="translate(0 -187)"/>
+      <g transform="translate(${pt(243, 187)})"><path d="${cloud}" transform="translate(0 -5)"/>
+        <path d="M-9 10 l-5 8 h6 l-4 9 M2 11 h13 M0 16 h9 M4 21 h10"/></g>
+      <g transform="translate(${pt(117, 187)})"><circle r="11"/>${range(0, 345, 15).map(a =>
+        `<path d="M${pt(a, 16)} L${pt(a, a % 30 ? 19 : 22)}"/>`).join('')}</g>
+    </g>
+  </g>
+  ${logo(180, INK)}
+  <g filter="url(#handShadow)">
+    <g class="hand unknown" id="earlierHand"><path d="M-1.4 14 L-.7 -138 H.7 L1.4 14Z" fill="#2c2523"/></g>
+    <g class="hand unknown" id="pressureHand"><g transform="rotate(90)">
+      <path d="M-124 0 L-18 0 L-42 -17 L114 14 L14 14 L38 33Z" fill="url(#bolt)" stroke="#4a3216" stroke-width="1.6" stroke-linejoin="round"/>
+    </g></g>
+  </g>`;
+
+const navyBase = `<path d="${arc(122, 238, (271 + 253) / 2)}" fill="none" stroke="#20253a" stroke-width="18"/>`;
+
+document.getElementById('wall').innerHTML = defs +
+  clock({ x: 600, y: 512, R: 285, r: 250, face: 'green', inner: moonDial }) +
+  clock({ x: 1316, y: 808, R: 332, r: 302, face: 'navy', inner: tideDial }) +
+  clock({ x: 671, y: 1122, R: 271, r: 245, face: 'white', inner: pressureDial, base: navyBase });
